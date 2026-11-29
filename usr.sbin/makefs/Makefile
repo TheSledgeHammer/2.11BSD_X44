@@ -4,14 +4,14 @@
 .include <bsd.own.mk>
 
 PROG=	makefs
-SRCS=   cd9660.c ffs.c
-SRCS+=	getid.c makefs.c misc.c pack_dev.c spec.c walk.c 
+SRCS= cd9660.c ffs.c
+SRCS+= getid.c makefs.c misc.c pack_dev.c spec.c walk.c 
 MAN=	makefs.8
 
 MKNODSRC=	${NETBSDSRCDIR}/sbin/mknod
 MTREESRC=	${NETBSDSRCDIR}/usr.sbin/mtree
 
-CPPFLAGS+=	-I${.CURDIR} -I${MKNODSRC} -I${MTREESRC}
+CPPFLAGS+=	-I${.CURDIR} -I${MKNODSRC} -I${MTREESRC} -DMAKEFS
 #CPPFLAGS+=	-DMSDOSFS_DEBUG
 .PATH:		${MKNODSRC} ${MTREESRC}
 
