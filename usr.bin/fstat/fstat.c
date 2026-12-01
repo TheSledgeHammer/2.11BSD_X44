@@ -167,11 +167,7 @@ int maxfiles;
 
 static void dofiles(struct kinfo_proc *);
 static void vtrans(struct vnode *, int, int);
-#ifdef FTRANS_VP
-static void ftrans_vp(struct file *, int, int);
-#else
 static void ftrans(struct file *, int);
-#endif
 static char *getmnton(struct mount *);
 static void socktrans(struct socket *, int);
 static void getinetproto(int);
@@ -318,9 +314,6 @@ static void
 dofiles(struct kinfo_proc *kp)
 {
 	int i;
-#ifdef FTRANS_VP
-    struct file file;
-#endif
 	struct filedesc0 filed0;
 #define	filed	filed0.fd_fd
 	struct proc *p = &kp->kp_proc;
@@ -351,11 +344,7 @@ dofiles(struct kinfo_proc *kp)
 	 * ktrace vnode, if one
 	 */
 	if (p->p_tracep)
-#ifdef FTRANS_VP
-		ftrans_vp(p->p_tracep, TRACE, FREAD|FWRITE);
-#else
         ftrans(p->p_tracep, TRACE);
-#endif
         
 	/*
 	 * open files
@@ -374,43 +363,9 @@ dofiles(struct kinfo_proc *kp)
 	for (i = 0; i <= filed.fd_lastfile; i++) {
 		if (ofiles[i] == NULL)
 			continue;
-#ifdef FTRANS_VP
-		if (!KVM_READ(ofiles[i], &file, sizeof(struct file))) {
-            dprintf("can't read file %d at %p for pid %d\n", i, ofiles[i], Pid);
-            continue;
-        }
-	    switch (file.f_type) {
-	    case DTYPE_VNODE:
-		    vtrans((struct vnode *)file.f_data, i, file.f_flag);
-		    break;
-	    case DTYPE_SOCKET:
-		    if (checkfile == 0) {
-			    socktrans((struct socket *)file.f_data, i);
-		    }
-    		break;
-	    case DTYPE_PIPE:
-	    case DTYPE_KQUEUE:
-	    case DTYPE_CRYPTO:
-	    default:
-		    dprintf("unknown file type %d for file %d of pid %d\n", file.f_type, i,
-				Pid);
-		    break;
-	    }
-#else
         ftrans(ofiles[i], i);
-#endif
 	}
 }
-
-#ifdef FTRANS_VP
-
-static void
-ftrans_vp(struct file *fp, int i, int flag)
-{
-    vtrans((struct vnode *)fp->f_data, i, flag);
-}
-
-#else
 
 static void
 ftrans(struct file *fp, int i)
@@ -439,8 +394,6 @@ ftrans(struct file *fp, int i)
 		break;
 	}
 }
-
-#endif
 
 static void
 vtrans(struct vnode *vp, int i, int flag)

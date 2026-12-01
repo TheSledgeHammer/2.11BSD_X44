@@ -64,6 +64,8 @@ sched_init(p)
 	register struct sched *sc;
 
 	MALLOC(sc, struct sched *, sizeof(struct sched), M_SCHED, M_WAITOK);
+	MALLOC(sc->sc_edf, struct sched_edf *, sizeof(struct sched_edf), M_SCHED, M_WAITOK);
+	MALLOC(sc->sc_cfs, struct sched_cfs *, sizeof(struct sched_cfs), M_SCHED, M_WAITOK);
 
 	p->p_sched = sc;
 	sched_edf_init(sc->sc_edf, p);
@@ -75,10 +77,11 @@ sched_edf_init(edf, p)
 	struct sched_edf *edf;
 	struct proc *p;
 {
+/*
 	if (edf == NULL) {
 		MALLOC(edf, struct sched_edf *, sizeof(struct sched_edf), M_SCHED, M_WAITOK);
 	}
-
+*/
 	edf->edf_cpticks = p->p_cpticks;
 	edf->edf_pri = p->p_pri;
 	edf->edf_cpu = p->p_cpu;
@@ -92,10 +95,11 @@ sched_cfs_init(cfs, p)
 	struct sched_cfs *cfs;
 	struct proc *p;
 {
+/*
 	if (cfs == NULL) {
 		MALLOC(cfs, struct sched_cfs *, sizeof(struct sched_cfs), M_SCHED, M_WAITOK);
 	}
-
+*/
 	RB_INIT(&cfs->cfs_parent);
 	cfs->cfs_cpticks = p->p_cpticks;
 	cfs->cfs_pri = p->p_pri;
@@ -359,7 +363,7 @@ sched_create_threads(newpp, newtd, name, stack)
 	tdp = *newtd;
 	sc = pp->p_sched;
 	sf = sc->sc_factor;
-	if ((pp->p_flag & P_TDCREATE) == 0) {
+	if ((pp->p_flag & P_TDCREATE) != 0) {
 		nthreads = sf->sf_optnthreads;
 		for (i = 0; i < nthreads + 1; i++) {
 			if ((tdp->td_flag & TD_STEALABLE) == 0) {
@@ -400,7 +404,7 @@ sched_destroy_threads(pp, ecode, all)
 
 	sc = pp->p_sched;
 	sf = sc->sc_factor;
-	if ((pp->p_flag & P_TDDESTROY) == 0) {
+	if ((pp->p_flag & P_TDDESTROY) != 0) {
 		nthreads = sf->sf_optnthreads;
 		for (i = 0; i < nthreads + 1; i++) {
 			thread_exit(W_EXITCODE(ecode, 0), all);

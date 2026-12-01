@@ -178,7 +178,7 @@ newproc(isvfork)
 
 	mpid++;
 retry:
-	if(mpid >= PID_MAX) {
+	if (mpid >= PID_MAX) {
 		mpid = 100;
 		pidchecked = 0;
 	}

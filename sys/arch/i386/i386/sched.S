@@ -159,8 +159,7 @@ sw1:
 3:
 		movl	%edi,_C_LABEL(whichqs)				# update q status
 
-		movl	$0,%eax
-		call	*P_MD_WANT_RESCHED(%eax)
+		movl	$0, P_MD_WANT_RESCHED(%ecx)
 
 #ifdef	DIAGNOSTIC
 		cmpl	%eax,P_WCHAN(%ecx)
@@ -285,4 +284,138 @@ ENTRY(savectx)
 
  # To be done:
 ENTRY(astoff)
+		ret
+
+
+/* Thread Scheduling */
+
+		ALIGN_TEXT
+badtsw:
+		pushl	$tsw0
+		call	_C_LABEL(panic)
+		/*NOTREACHED*/
+tsw0:
+		.asciz	"thread_cpu_switch"
+
+/*
+ * int thread_cpu_switch(struct thread *oldtd)
+ *
+ * Saves outgoing thread context (if oldtd != NULL), selects the highest-priority
+ * runnable thread from curproc->p_threadrq[0..31] using curproc->p_whichtqs,
+ * dequeues it via thread_remrq(p, newtd), and switches stack/registers to it.
+ */
+ENTRY(thread_cpu_switch)
+		movl	4(%esp), %ecx				# %ecx = oldtd
+
+		/* Save outgoing thread context if oldtd != NULL */
+		cmpl	$0, %ecx
+		je		tsw1
+
+		movl	TD_UTHREAD(%ecx), %ecx
+		leal	UTD_PCB(%ecx), %ecx			# %ecx = &oldtd->td_uthread->utd_pcb
+
+		movw	_C_LABEL(cpl), %ax			# save current interrupt priority level
+		movw	%ax, PCB_IML(%ecx)
+
+		movl	(%esp), %eax				# save return address (%eip)
+		movl	%eax, PCB_EIP(%ecx)
+		movl	%ebx, PCB_EBX(%ecx)
+		movl	%esp, PCB_ESP(%ecx)
+		movl	%ebp, PCB_EBP(%ecx)
+		movl	%esi, PCB_ESI(%ecx)
+		movl	%edi, PCB_EDI(%ecx)
+
+		/* save is done, now choose a new thread or idle */
+tsw1:
+		movl	CPUVAR(CURPROC), %esi		# %esi = curproc (callee-saved)
+		cmpl	$0, %esi
+		je		badtsw
+
+		cli
+		movl	P_WHICHTQS(%esi), %edi		# %edi = curproc->p_whichtqs
+		bsfl	%edi, %eax					# find lowest set bit (highest priority Q)
+		jz		badtsw						# if no runnable threads, yield proc
+
+		/* Compute &curproc->p_threadrq[which] and load TAILQ_FIRST into %ebx */
+		shll	$3, %eax
+		leal	P_THREADTQS(%esi, %eax), %eax
+		movl	(%eax), %ebx				# %ebx = tqh_first (candidate newtd)
+		cmpl	$0, %ebx
+		je		badtsw
+
+		/* Verify/fetch thread via thread_getrq(p, newtd) */
+		pushl	%ebx						# arg2: struct thread *td
+		pushl	%esi						# arg1: struct proc *p
+		call	_C_LABEL(thread_getrq)
+		addl	$8, %esp					# clean up 2 arguments
+		movl	%eax, %ebx					# %ebx = verified newtd
+
+		/* Unlink newtd from runqueue via thread_remrq(p, newtd) */
+		pushl	%ebx						# arg2: struct thread *td
+		pushl	%esi						# arg1: struct proc *p
+		call	_C_LABEL(thread_remrq)
+		addl	$8, %esp					# clean up 2 arguments
+
+		/* Update curproc->p_curthread = newtd */
+		movl	%ebx, P_CURTHREAD(%esi)
+
+		/* Restore incoming thread context from newtd->td_uthread->utd_pcb */
+		movl	TD_UTHREAD(%ebx), %edx
+		leal	UTD_PCB(%edx), %edx			# %edx = &newtd->td_uthread->utd_pcb
+
+		movl	PCB_EBX(%edx), %ebx
+		movl	PCB_ESP(%edx), %esp
+		movl	PCB_EBP(%edx), %ebp
+		movl	PCB_ESI(%edx), %esi
+		movl	PCB_EDI(%edx), %edi
+
+		movl	PCB_EIP(%edx), %eax			# overwrite return address on new stack
+		movl	%eax, (%esp)
+
+		movw	PCB_IML(%edx), %ax			# restore interrupt priority level
+		movw	%ax, _C_LABEL(cpl)
+
+		sti
+		movl	$1, %eax					# return 1 (for newly forked threads)
+		ret
+
+/*
+ * int thread_savectx(struct thread *parent_td, struct thread *child_td)
+ *
+ * Snapshots parent_td's current CPU state into child_td->td_uthread->utd_pcb,
+ * sets up child_td's stack pointer, and returns 0 in parent / 1 in child.
+ */
+ENTRY(thread_savectx)
+		movl	4(%esp), %eax				# %eax = parent_td
+		movl	8(%esp), %ecx				# %ecx = child_td
+
+		movl	TD_UTHREAD(%ecx), %edx		# %edx = child_td->td_uthread
+		leal	UTD_PCB(%edx), %edx			# %edx = &child_td->td_uthread->utd_pcb
+
+		/* Save current interrupt mask & callee-saved registers */
+		movw	_C_LABEL(cpl), %ax
+		movw	%ax, PCB_IML(%edx)
+
+		movl	(%esp), %eax				# return address (%eip)
+		movl	%eax, PCB_EIP(%edx)
+		movl	%ebx, PCB_EBX(%edx)
+		movl	%ebp, PCB_EBP(%edx)
+		movl	%esi, PCB_ESI(%edx)
+		movl	%edi, PCB_EDI(%edx)
+
+		/*
+		 * Set up child's stack pointer at the top of child_td->td_stack,
+		 * leaving space for the return address so 'ret' in thread_cpu_switch
+		 * jumps straight back to the caller of thread_savectx with %eax = 1.
+		 */
+		movl	TD_STACK(%ecx), %eax		# base of child_td->td_stack
+		addl	TD_STACKSIZE(%ecx), %eax	# top of child_td->td_stack
+		subl	$16, %eax					# align and reserve return slot
+		movl	PCB_EIP(%edx), %ebx			# put return %eip on child stack
+		movl	%ebx, (%eax)
+		movl	%eax, PCB_ESP(%edx)			# save child %esp
+
+		/* Restore %ebx before returning 0 in parent */
+		movl	PCB_EBX(%edx), %ebx
+		xorl	%eax, %eax					# return 0 (parent)
 		ret

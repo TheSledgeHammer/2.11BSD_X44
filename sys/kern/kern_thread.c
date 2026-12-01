@@ -77,6 +77,8 @@
 
 #include <vm/include/vm_param.h>
 
+#define	THREAD_HASH(x)		(((long)(x) >> 5) & (THREAD_SQSIZE - 1))
+
 struct tidhashhead *tidhashtbl;
 u_long tidhash;
 
@@ -85,7 +87,8 @@ struct lock_holder 	thread_loholder;
 int ppnthreadmax;
 
 int thread_stacklimit(struct thread *);
-
+void thread_usave(struct thread *);
+void thread_urestore(struct proc *, struct thread *);
 struct uthread *uthread_alloc(struct thread *);
 void uthread_free(struct thread *, struct uthread *);
 struct thread *uthread_overseer(struct uthread *);
@@ -111,6 +114,8 @@ tdqinit(p, td)
 	LIST_INIT(p->p_allthread);
 
 	LIST_INSERT_HEAD(p->p_allthread, td, td_list);
+
+
 }
 
 void
@@ -363,7 +368,7 @@ check:
         		return;
 		} else if (td->td_pri != (td->td_ppri + p->p_nthreads)){
 			printf("thread_updatepri: priority mismatch!\n");
-            		printf("thread_updatepri: updating priority...\n");
+			printf("thread_updatepri: updating priority...\n");
 			pri = thread_setpri(p, td);
 			td->td_pri = pri;
 			return;
@@ -396,16 +401,22 @@ thread_setrq(p, td)
 	register struct proc *p;
 	register struct thread *td;
 {
+	register int which;
+
+	which = td->td_pri >> 2;
 #ifdef DIAGNOSTIC
 	register struct thread *tq;
 
-	for (tq = TAILQ_FIRST(p->p_threadrq); tq != NULL; tq = TAILQ_NEXT(tq, td_link)) {
+	for (tq = TAILQ_FIRST(&p->p_threadrq[which]); tq != NULL;
+			tq = TAILQ_NEXT(tq, td_link)) {
 		if (tq == td) {
 			panic("thread_setrq");
 		}
 	}
 #endif
-	TAILQ_INSERT_HEAD(p->p_threadrq, td, td_link);
+
+	TAILQ_INSERT_HEAD(&p->p_threadrq[which], td, td_link);
+	p->p_whichtqs |= 1 << which;
 	p->p_tqsready++;
 }
 
@@ -416,20 +427,31 @@ thread_remrq(p, td)
 	register struct thread *td;
 {
 	register struct thread *tq;
+	register int which;
 
-	if (td == TAILQ_FIRST(p->p_threadrq)) {
-		TAILQ_REMOVE(p->p_threadrq, td, td_link);
-		p->p_tqsready--;
+	which = td->td_pri >> 2;
+    if ((p->p_whichtqs & (1 << which)) == 0) {
+    	panic("thread_remrq");
+    }
+	if (td == TAILQ_FIRST(&p->p_threadrq[which])) {
+		TAILQ_REMOVE(&p->p_threadrq[which], td, td_link);
+	    if (TAILQ_EMPTY(&p->p_threadrq[which])) {
+	    	p->p_whichtqs &= ~(1 << which);
+	    }
+	    p->p_tqsready--;
 	} else {
-		for (tq = TAILQ_FIRST(p->p_threadrq); tq != NULL; tq = TAILQ_NEXT(tq, td_link)) {
+		for (tq = TAILQ_FIRST(&p->p_threadrq[which]); tq != NULL; tq =
+				TAILQ_NEXT(tq, td_link)) {
 			if (tq == td) {
-				TAILQ_REMOVE(p->p_threadrq, tq, td_link);
+				TAILQ_REMOVE(&p->p_threadrq[which], tq, td_link);
+				p->p_whichtqs &= ~(1 << which);
 				p->p_tqsready--;
 				return;
 			}
 			panic("thread_remrq");
 		}
 	}
+
 }
 
 /* get thread from runqueue */
@@ -439,11 +461,14 @@ thread_getrq(p, td)
 	register struct thread *td;
 {
 	register struct thread *tq;
+	register int which;
 
-	if (td == TAILQ_FIRST(p->p_threadrq)) {
+	which = td->td_pri >> 2;
+	if (td == TAILQ_FIRST(&p->p_threadrq[which])) {
 		return (td);
 	} else {
-		for (tq = TAILQ_FIRST(p->p_threadrq); tq != NULL; tq = TAILQ_NEXT(tq, td_link)) {
+		for (tq = TAILQ_FIRST(&p->p_threadrq[which]); tq != NULL; tq =
+				TAILQ_NEXT(tq, td_link)) {
 			if (tq == td) {
 				return (tq);
 			} else {
@@ -463,16 +488,19 @@ thread_setsq(p, td)
 	struct proc *p;
 	struct thread *td;
 {
+	struct threadhd *tsq;
+
+	tsq = &p->p_threadsq[THREAD_HASH(td->td_wchan)];
 #ifdef DIAGNOSTIC
 	register struct thread *tq;
 
-	for (tq = TAILQ_FIRST(p->p_threadsq); tq != NULL; tq = TAILQ_NEXT(tq, td_link)) {
+	for (tq = TAILQ_FIRST(tsq); tq != NULL; tq = TAILQ_NEXT(tq, td_link)) {
 		if (tq == td) {
 			panic("thread_setsq");
 		}
 	}
 #endif
-	TAILQ_INSERT_TAIL(p->p_threadsq, td, td_link);
+	TAILQ_INSERT_TAIL(tsq, td, td_link);
 	p->p_tqssleep++;
 }
 
@@ -482,7 +510,10 @@ thread_remsq(p, td)
 	struct proc *p;
 	struct thread *td;
 {
-	TAILQ_REMOVE(p->p_threadsq, td, td_link);
+	struct threadhd *tsq;
+
+	tsq = &p->p_threadsq[THREAD_HASH(td->td_wchan)];
+	TAILQ_REMOVE(tsq, td, td_link);
 	p->p_tqssleep--;
 }
 
@@ -493,11 +524,13 @@ thread_getsq(p, td)
 	register struct thread *td;
 {
 	register struct thread *tq;
+	struct threadhd *tsq;
 
-	if (td == TAILQ_FIRST(p->p_threadsq)) {
+	tsq = &p->p_threadsq[THREAD_HASH(td->td_wchan)];
+	if (td == TAILQ_FIRST(tsq)) {
 		return (td);
 	} else {
-		for (tq = TAILQ_FIRST(p->p_threadsq); tq != NULL; tq = TAILQ_NEXT(tq, td_link)) {
+		for (tq = TAILQ_FIRST(tsq); tq != NULL; tq = TAILQ_NEXT(tq, td_link)) {
 			if (tq == td ) {
 				return (tq);
 			} else {
@@ -519,8 +552,12 @@ void
 thread_rqinit(p)
 	struct proc *p;
 {
-	TAILQ_INIT(p->p_threadrq);
-	p->p_tqsready = 0;
+	register int i;
+
+	for (i = 0; i < NTQS; i++) {
+		TAILQ_INIT(&p->p_threadrq[i]);
+		p->p_tqsready = 0;
+	}
 }
 
 /*
@@ -531,8 +568,12 @@ void
 thread_sqinit(p)
 	struct proc *p;
 {
-	TAILQ_INIT(p->p_threadsq);
-	p->p_tqssleep = 0;
+	register int i;
+
+	for (i = 0; i < THREAD_SQSIZE; i++) {
+		TAILQ_INIT(&p->p_threadsq[i]);
+		p->p_tqssleep = 0;
+	}
 }
 
 void
@@ -677,7 +718,6 @@ newthread1(newpp, newtd, name, stack, forkproc)
 {
 	struct proc *p;
 	struct thread *td;
-	register_t 	rval[2];
 	int error;
 
 	if (forkproc == TRUE) {
@@ -688,21 +728,29 @@ newthread1(newpp, newtd, name, stack, forkproc)
 			return (error);
 		}
 	} else {
-		if (newpp == NULL) {
+		if ((newpp == NULL) || (*newpp == NULL)) {
 			*newpp = curproc;
+		} else {
+			p = *newpp;
 		}
-		p = *newpp;
 	}
+
 	/* allocate and attach a new thread to process */
 	td = thread_alloc(p, stack);
-	thread_add(p, td);
-
-	if (rval[1]) {
-		td->td_flag |= TD_INMEM | TD_SYSTEM;
+	if (td == NULL) {
+		return (ENOMEM);
+	}
+	td->td_tid = thread_tidmask(p);
+	td->td_flag |= TD_INMEM;
+	if (p->p_flag & P_SYSTEM) {
+		td->td_flag |= TD_SYSTEM;
 	}
 
 	/* Name it as specified. */
 	bcopy(td->td_name, name, MAXCOMLEN);
+
+	thread_add(p, td);
+	thread_setrun(p, td);
 
 	if (newtd != NULL) {
 		*newtd = td;
@@ -901,8 +949,10 @@ thread_wakeup(p, chan)
 {
 	register struct thread *td, *tq;
 	struct threadhd *qt;
+	int s;
 
-	qt = p->p_threadsq;
+	s = splclock();
+	qt = &p->p_threadsq[THREAD_HASH(chan)];
 restart:
 	for (tq = TAILQ_FIRST(qt); tq != NULL; td = tq) {
 		if ((td->td_procp == p) && (td->td_ptid == p->p_pid)) {
@@ -923,6 +973,14 @@ restart:
 			}
 		}
 	}
+	/*
+	 * If the host proc itself was put to sleep because all its threads
+	 * were blocked, wake the host proc so it can schedule the ready thread.
+	 */
+	if (p->p_whichtqs != 0 && p->p_stat == SSLEEP) {
+		setrun(p);
+	}
+	splx(s);
 }
 
 /*
@@ -1032,10 +1090,9 @@ thread_swtch(p)
 	struct proc *p;
 {
 	register struct thread *tp, *tq;
-	register int n;
 	struct thread *tdp, *tdq;
 	struct threadhd *tqs;
-	char pri;
+	int s;
 
 	if (u.u_threado != p->p_curthread) {
 		thread_idle_check(p);
@@ -1045,7 +1102,8 @@ thread_swtch(p)
 
 	tqs = p->p_threadrq;
 
-loop:
+//loop:
+	s = splhigh();
 #ifdef DIAGNOSTIC
 	for(tp = TAILQ_FIRST(tqs); tp; tp = TAILQ_NEXT(tp, td_link)) {
 		if (tp->td_stat != SRUN) {
@@ -1055,50 +1113,69 @@ loop:
 #endif
 	tdp = NULL;
 	tq = NULL;
-	n = 128;
 
 	/*
 	 * search for highest-priority runnable thread
 	 */
 	for (tp = TAILQ_FIRST(tqs); tp; tp = TAILQ_NEXT(tp, td_link)) {
-		if ((tp->td_flag & TD_INMEM) && tp->td_pri < n) {
+		if ((tp->td_flag & TD_INMEM) && tp->td_pri < 128) {
 			tdp = tp;
 			tdq = tq;
-			n = tp->td_pri;
 		}
 		tq = tp;
 	}
 
+	/* Snapshot outgoing thread's u-area syscall state and active overlay ID */
+	thread_usave(tp);
+
 	/*
-	 * if no thread is runnable, idle.
+	 * If no threads are runnable in this proc, yield the host proc via tsleep()
+	 * (which calls global swtch() internally) until thread_wakeup() sets a bit
+	 * in p->p_whichtqs and calls wakeup(&p->p_whichtqs).
 	 */
 	tp = tdp;
-	if (tp == NULL) {
-		/* */
-		goto loop;
+	if ((tp == NULL) || (p->p_whichtqs == 0)) {
+		while (p->p_whichtqs == 0) {
+			tsleep((caddr_t)&p->p_whichtqs, PZERO, "thread_idle", 0);
+		}
+		//goto loop;
 	}
 	if (tdq) {
 		TAILQ_INSERT_AFTER(tqs, tdq, tp, td_link);
 	} else {
 		TAILQ_INSERT_HEAD(tqs, tp, td_link);
 	}
-	pri = n;
 
-	/*
-	 * Pick a new current thread and record its start time.
-	 *
-	 * TODO:
-	 * 1) Find new thread on runqueue
-	 * 2) Check new thread != current thread else panic
-	 * 3) Check if new thread state == run and is ready else steal/idle
-	 * 4) remove current thread from runqueue
-	 * 5) set new thread state to run
-	 * 6) add new thread to runqueue
-	 * 7) set current thread to new thread.
-	 *
-	 * Idle:
-	 * 4) try thread stealing else panic
-	 */
+	thread_cpu_switch(tp);
+	/* Now running in the context of the incoming thread */
+	if (p != curproc) {
+		p = curproc;
+	}
+	thread_urestore(p->p_curthread);
+	splx(s);
+}
+
+void
+thread_usave(td)
+	struct thread *td;
+{
+	if ((td != NULL) && (td->td_uthread != NULL)) {
+		td->td_uthread->utd_error = u.u_error;
+		td->td_uthread->utd_rval1 = u.u_r.r_val1;
+		td->td_uthread->utd_rval2 = u.u_r.r_val2;
+	}
+}
+
+void
+thread_urestore(td)
+	struct thread *td;
+{
+	if ((td != NULL) && (td->td_uthread != NULL)) {
+		u.u_uthread = td->td_uthread;
+		u.u_error = td->td_uthread->utd_error;
+		u.u_r.r_val1 = td->td_uthread->utd_rval1;
+		u.u_r.r_val2 = td->td_uthread->utd_rval2;
+	}
 }
 
 /*

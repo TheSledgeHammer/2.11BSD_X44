@@ -151,6 +151,8 @@ void    idle(void);
 void    cpu_switch(struct proc *);
 void 	proc_trampoline(void);
 void	savectx(struct pcb *);
+void 	thread_cpu_switch(struct thread *);
+void	thread_savectx(struct thread *, struct thread *);
 
 /* clock.c */
 extern u_int tsc_freq;

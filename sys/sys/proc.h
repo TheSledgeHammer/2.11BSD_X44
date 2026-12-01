@@ -88,13 +88,17 @@ struct	proc {
 
     /* Thread Structure: */
     struct {
-    	struct threadlist 	*allthread;	/* list of all threads */
-    	struct threadhd	 	*threadrq; 	/* Linked list of running threads. */
-    	struct threadhd		*threadsq;	/* Linked list of sleeping threads. */
+#define NTQS 				32
+#define	THREAD_SQSIZE		128			 /* Must be power of 2 */
+    	struct threadlist 	*allthread;	 /* list of all threads */
+    	struct threadhd	 	threadrq[NTQS];/* Linked list of running threads. */
+    	struct threadhd		threadsq[THREAD_SQSIZE];/*  Linked list of sleeping threads. */
+    	int 				whichtqs; 	 /* Bitmask of non-empty thread runqueues */
     } p_threads;
 #define p_allthread		p_threads.allthread
 #define p_threadrq		p_threads.threadrq
 #define p_threadsq		p_threads.threadsq
+#define p_whichtqs		p_threads.whichtqs
     struct thread		*p_curthread;	/* current running thread */
     struct thread		*p_threado;		/* thread overseer (original thread of process)  */
     int 				p_nthreads;		/* number of attached threads to this proc */

@@ -131,6 +131,8 @@ struct fatcache {
 	(dep)->de_fc[(slot)].fc_frcn = (frcn); \
 	(dep)->de_fc[(slot)].fc_fsrcn = (fsrcn);
 
+struct lockf;
+
 /*
  * This is the in memory variant of a dos directory entry.  It is usually
  * contained within a vnode.
@@ -148,7 +150,6 @@ struct denode {
 	long				de_refcnt;		/* reference count */
 	struct msdosfsmount *de_pmp;		/* addr of our mount struct */
 	struct lockf 		*de_lockf;		/* byte level lock list */
-	struct lock 		de_lock;		/* denode lock */
 	u_char 				de_Name[12];	/* name, from DOS directory entry */
 	u_char 				de_Attributes;	/* attributes, from directory entry */
 	u_char 				de_LowerCase;	/* NT VFAT lower case flags */

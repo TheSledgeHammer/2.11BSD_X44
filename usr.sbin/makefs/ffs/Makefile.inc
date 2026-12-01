@@ -1,9 +1,9 @@
 #	$NetBSD: Makefile.inc,v 1.1 2009/01/16 19:39:52 pooka Exp $
 #
-#	$FreeBSD$
-#
 
-.PATH:	${.CURDIR}/ffs ${NETBSDSRCDIR}/sys/ufs/ffs
+FFS= ${NETBSDSRCDIR}/sys/ufs/ffs
+
+.PATH:	${.CURDIR}/ffs ${FFS}
 
 SRCS+=	ffs_alloc.c ffs_balloc.c ffs_subr.c ffs_tables.c ufs_bmap.c
 SRCS+=	buf.c mkfs.c

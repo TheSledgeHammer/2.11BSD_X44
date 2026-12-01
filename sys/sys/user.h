@@ -63,6 +63,13 @@ struct uthread {
 	struct user 		*utd_addr;				/* u. area */
 	struct thread 		*utd_thread;			/* pointer to thread structure */
 	struct thread 		*utd_threado;			/* thread overseer */
+
+    /* Saved execution & syscall state for N:M multiplexing */
+	struct pcb 			utd_pcb;
+	char 				utd_error;				/* Saved u.u_error across context switch */
+	int 				utd_rval1;				/* Saved u.u_r.u_rv (R_val1) */
+	int 				utd_rval2;				/* Saved u.u_r.u_rv (R_val2) */
+	//long            	utd_curov;      		/* Active overlay ID (for ovlspace switching) */
 };
 
 struct user {

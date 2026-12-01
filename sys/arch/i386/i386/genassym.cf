@@ -40,6 +40,7 @@
 include <sys/param.h>
 #include <sys/buf.h>
 #include <sys/map.h>
+include <sys/thread.h>
 include <sys/proc.h>
 #include <sys/resourcevar.h>
 #include <sys/device.h>
@@ -95,6 +96,10 @@ define U_PCB				offsetof(struct user, u_pcb)
 #define U_PROCP				offsetof(struct user, u_procp)
 #define U_STACK				offsetof(struct user, u_stack)
 
+define UTD_ADDR          	offsetof(struct uthread, utd_addr)
+define UTD_THREAD        	offsetof(struct uthread, utd_thread)
+define UTD_PCB           	offsetof(struct uthread, utd_pcb)
+
 #define P_FORW 				offsetof(struct proc, p_forw)
 #define P_BACK 				offsetof(struct proc, p_back)
 define P_ADDR 				offsetof(struct proc, p_addr)
@@ -104,6 +109,17 @@ define P_MD_TSS_SEL			offsetof(struct proc, p_md.md_tss_sel)
 define P_MD_REGS			offsetof(struct proc, p_md.md_regs)
 define P_MD_WANT_RESCHED	offsetof(struct proc, p_md.md_want_resched)
 define P_MD_ASTPENDING		offsetof(struct proc, p_md.md_astpending)
+
+define P_CURTHREAD       	offsetof(struct proc, p_curthread)
+define P_THREADO         	offsetof(struct proc, p_threado)
+define P_THREADTQS       	offsetof(struct proc, p_threadrq)
+define P_WHICHTQS        	offsetof(struct proc, p_whichtqs)
+ 
+define TD_UTHREAD        	offsetof(struct thread, td_uthread)
+define TD_PROCP          	offsetof(struct thread, td_procp)
+define TD_STAT           	offsetof(struct thread, td_stat)
+define TD_STACK          	offsetof(struct thread, td_stack)
+define TD_STACKSIZE      	offsetof(struct thread, td_stacksize)
 
 define SRUN 				SRUN
 
