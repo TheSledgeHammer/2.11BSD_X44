@@ -387,7 +387,7 @@ istrsnvis(dst, dlen, src, flag, extra)
 		return (0);
 	}
 	for (start = dst; (c = *src++) != '\0';) {
-		dst = makevis(dst, dlen, c, flag, *src++, nextra);
+		dst = makevis(dst, dlen, c, flag, *src, nextra);
 		if (dst == NULL) {
 			return (-1);
 		}
