@@ -147,6 +147,7 @@ void	cpu_mp_start(struct percpu *);
 
 /* sched.S */
 struct 	pcb;
+struct  thread;
 void    idle(void);
 void    cpu_switch(struct proc *);
 void 	proc_trampoline(void);
