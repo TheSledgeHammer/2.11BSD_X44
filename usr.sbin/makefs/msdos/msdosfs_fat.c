@@ -65,10 +65,10 @@
 #include <string.h>
 #include <strings.h>
 
-#include <fs/msdosfs/bpb.h>
+#include <bpb.h>
 #include "msdos/denode.h"
-#include <fs/msdosfs/fat.h>
-#include <fs/msdosfs/msdosfsmount.h>
+#include <fat.h>
+#include <msdosfsmount.h>
 
 #include "makefs.h"
 #include "msdos.h"
