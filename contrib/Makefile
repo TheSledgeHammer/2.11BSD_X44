@@ -8,10 +8,10 @@
 
 .include <bsd.own.mk>
 
-SUBDIR= byacc expat fetch file flex gnu libevent 	\
-	less liblzf lua mdocml nawk sqlite
+SUBDIR= byacc expat fetch file flex gnu libarchive \
+		libevent less liblzf lua mdocml nawk sqlite
 
-#SUBDIR+= bc libarchive ntp
+#SUBDIR+= bc ntp
 #SUBDIR+= pkg_install
 
 .if (${MKLDAP} != "no")
