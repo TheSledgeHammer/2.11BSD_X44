@@ -86,6 +86,7 @@ struct	proc {
     pid_t				p_pid;			/* unique process id */
     pid_t				p_ppid;			/* process id of parent */
 
+#ifdef _KERNEL
     /* Thread Structure: */
     struct {
 #define NTQS 				32
@@ -104,6 +105,7 @@ struct	proc {
     int 				p_nthreads;		/* number of attached threads to this proc */
     int					p_tqsready;		/* number of threads ready */
     int					p_tqssleep;		/* number of threads sleeping */
+#endif
 
     /* Substructures: */
 	struct	pcred 	 	*p_cred;		/* Process owner's identity. */
