@@ -75,6 +75,8 @@
 #include <sys/thread.h>
 #include <sys/wait.h>
 
+#include <machine/cpu.h>
+
 #include <vm/include/vm_param.h>
 
 #define	THREAD_HASH(x)		(((long)(x) >> 5) & (THREAD_SQSIZE - 1))
