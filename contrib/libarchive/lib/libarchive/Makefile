@@ -12,6 +12,7 @@ LIBDPLIBS+=	bz2	${NETBSDSRCDIR}/usr.lib/libbz2 \
 		expat	${NETBSDSRCDIR}/contrib/expat/lib/libexpat \
 		z		${NETBSDSRCDIR}/usr.lib/libz
 
+# xz not working yet
 #lzma	${NETBSDSRCDIR}/contrib/xz/lib \
 
 SRCS=		archive_acl.c \
