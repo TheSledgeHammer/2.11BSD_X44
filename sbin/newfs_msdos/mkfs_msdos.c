@@ -45,7 +45,9 @@ static const char rcsid[] =
 #include <sys/mount.h>
 #endif
 #include <sys/stat.h>
+#ifdef	KERN_MAXPHYS
 #include <sys/sysctl.h>
+#endif
 #include <sys/time.h>
 
 #include <assert.h>
