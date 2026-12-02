@@ -49,13 +49,15 @@
  * October 1992
  */
 
+#if HAVE_NBTOOL_CONFIG_H
+#include "nbtool_config.h"
+#endif
+
 #include <sys/cdefs.h>
-__FBSDID("$FreeBSD$");
+//__FBSDID("$FreeBSD$");
 
 #include <sys/param.h>
 #include <sys/errno.h>
-#include <sys/mman.h>
-#include <sys/time.h>
 
 #include <fcntl.h>
 #include <stdbool.h>
@@ -64,10 +66,12 @@ __FBSDID("$FreeBSD$");
 #include <time.h>
 #include <unistd.h>
 
-#include <fs/msdosfs/bpb.h>
+#include <ffs/buf.h>
+
+#include <bpb.h>
 #include "msdos/denode.h"
-#include <fs/msdosfs/fat.h>
-#include <fs/msdosfs/msdosfsmount.h>
+#include <msdosfsmount.h>
+#include <fat.h>
 
 #include "makefs.h"
 #include "msdos.h"
@@ -91,22 +95,33 @@ __FBSDID("$FreeBSD$");
  */
 
 static int msdosfs_wfile(const char *, struct denode *, fsnode *);
-static void unix2fattime(const struct timespec *tsp, uint16_t *ddp,
-    uint16_t *dtp);
+static void unix2fattime(const struct timespec *, uint16_t *, uint16_t *);
 
 static void
-msdosfs_times(struct denode *dep, const struct stat *st)
+msdosfs_times(struct msdosfsmount *pmp, struct denode *dep, const struct stat *st)
 {
+	struct timespec at;
+	struct timespec ct;
+	struct timespec mt;
+
 	if (stampst.st_ino)
 		st = &stampst;
 
-#ifdef HAVE_STRUCT_STAT_BIRTHTIME
-	unix2fattime(&st->st_birthtim, &dep->de_CDate, &dep->de_CTime);
+#ifndef HAVE_NBTOOL_CONFIG_H
+	at = st->st_atimespec;
+	ct = st->st_ctimespec;
+	mt = st->st_mtimespec;
 #else
-	unix2fattime(&st->st_ctim, &dep->de_CDate, &dep->de_CTime);
+	at.tv_sec = st->st_atime;
+	at.tv_nsec = 0;
+	ct.tv_sec = st->st_ctime;
+	ct.tv_nsec = 0;
+	mt.tv_sec = st->st_mtime;
+	mt.tv_nsec = 0;
 #endif
-	unix2fattime(&st->st_atim, &dep->de_ADate, NULL);
-	unix2fattime(&st->st_mtim, &dep->de_MDate, &dep->de_MTime);
+	unix2fattime(&at, &dep->de_ADate, NULL);
+	unix2fattime(&ct, &dep->de_CDate, &dep->de_CTime);
+	unix2fattime(&mt, &dep->de_MDate, &dep->de_MTime);
 }
 
 static void
@@ -159,7 +174,7 @@ msdosfs_findslot(struct denode *dp, struct componentname *cnp)
 	u_int diroff;
 	int blsize;
 	struct msdosfsmount *pmp;
-	struct m_buf *bp = 0;
+	struct makefs_buf *bp = 0;
 	struct direntry *dep;
 	u_char dosfilename[12];
 	int wincnt = 1;
@@ -364,6 +379,7 @@ msdosfs_mkfile(const char *path, struct denode *pdep, fsnode *node)
 	struct denode *dep;
 	int error;
 	struct stat *st = &node->inode->st;
+	struct msdosfsmount *pmp = pdep->de_pmp;
 
 	cn.cn_nameptr = node->name;
 	cn.cn_namelen = strlen(node->name);
@@ -396,10 +412,11 @@ msdosfs_mkfile(const char *path, struct denode *pdep, fsnode *node)
 				ATTR_ARCHIVE : ATTR_ARCHIVE | ATTR_READONLY;
 	ndirent.de_StartCluster = 0;
 	ndirent.de_FileSize = 0;
+	ndirent.de_dev = pdep->de_dev;
+	ndirent.de_devvp = pdep->de_devvp;
 	ndirent.de_pmp = pdep->de_pmp;
 	ndirent.de_flag = DE_ACCESS | DE_CREATE | DE_UPDATE;
-	msdosfs_times(&ndirent, &node->inode->st);
-
+	msdosfs_times(pmp, &ndirent, st);
 	if ((error = msdosfs_findslot(pdep, &cn)) != 0)
 		goto bad;
 	if ((error = createde(&ndirent, pdep, &dep, &cn)) != 0)
@@ -415,7 +432,7 @@ bad:
 static int
 msdosfs_updatede(struct denode *dep)
 {
-	struct m_buf *bp;
+	struct makefs_buf *bp;
 	struct direntry *dirp;
 	int error;
 
@@ -439,7 +456,7 @@ msdosfs_wfile(const char *path, struct denode *dep, fsnode *node)
 	struct stat *st = &node->inode->st;
 	size_t nsize, offs;
 	struct msdosfsmount *pmp = dep->de_pmp;
-	struct m_buf *bp;
+	struct makefs_buf *bp;
 	char *dat;
 	u_long cn = 0;
 
@@ -537,16 +554,17 @@ static const struct {
 };
 
 struct denode *
-msdosfs_mkdire(const char *path __unused, struct denode *pdep, fsnode *node)
+msdosfs_mkdire(const char *path, struct denode *pdep, fsnode *node)
 {
 	struct denode ndirent;
 	struct denode *dep;
 	struct componentname cn;
+	struct stat *st = &node->inode->st;
 	struct msdosfsmount *pmp = pdep->de_pmp;
 	int error;
 	u_long newcluster, pcl, bn;
 	struct direntry *denp;
-	struct m_buf *bp;
+	struct makefs_buf *bp;
 
 	cn.cn_nameptr = node->name;
 	cn.cn_namelen = strlen(node->name);
@@ -571,7 +589,7 @@ msdosfs_mkdire(const char *path __unused, struct denode *pdep, fsnode *node)
 	memset(&ndirent, 0, sizeof(ndirent));
 	ndirent.de_pmp = pmp;
 	ndirent.de_flag = DE_ACCESS | DE_CREATE | DE_UPDATE;
-	msdosfs_times(&ndirent, &node->inode->st);
+	msdosfs_times(pmp, &ndirent, st);
 
 	/*
 	 * Now fill the cluster with the "." and ".." entries. And write
@@ -627,6 +645,8 @@ msdosfs_mkdire(const char *path __unused, struct denode *pdep, fsnode *node)
 	ndirent.de_Attributes = ATTR_DIRECTORY;
 	ndirent.de_StartCluster = newcluster;
 	ndirent.de_FileSize = 0;
+	ndirent.de_dev = pdep->de_dev;
+	ndirent.de_devvp = pdep->de_devvp;
 	ndirent.de_pmp = pdep->de_pmp;
 	if ((error = msdosfs_findslot(pdep, &cn)) != 0)
 		goto bad;

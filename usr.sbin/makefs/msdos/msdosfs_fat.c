@@ -50,6 +50,12 @@
  * October 1992
  */
 
+#if HAVE_NBTOOL_CONFIG_H
+#include "nbtool_config.h"
+#endif
+
+#include <sys/cdefs.h>
+
 #include <sys/param.h>
 #include <sys/errno.h>
 
@@ -70,26 +76,22 @@
 #define	FULL_RUN	((u_int)0xffffffff)
 #define	SYNCHRONOUS_WRITES(pmp)	1
 
-static int	chainalloc(struct msdosfsmount *pmp, u_long start,
-		    u_long count, u_long fillwith, u_long *retcluster,
-		    u_long *got);
-static int	chainlength(struct msdosfsmount *pmp, u_long start,
-		    u_long count);
-static void	fatblock(struct msdosfsmount *pmp, u_long ofs, u_long *bnp,
-		    u_long *sizep, u_long *bop);
-static int	fatchain(struct msdosfsmount *pmp, u_long start, u_long count,
-		    u_long fillwith);
-static void	fc_lookup(struct denode *dep, u_long findcn, u_long *frcnp,
-		    u_long *fsrcnp);
-static void	updatefats(struct msdosfsmount *pmp, struct m_buf *bp,
-		    u_long fatbn);
+static int chainalloc(struct msdosfsmount *pmp, u_long start, u_long count,
+		u_long fillwith, u_long *retcluster, u_long *got);
+static int chainlength(struct msdosfsmount *pmp, u_long start, u_long count);
+static void fatblock(struct msdosfsmount *pmp, u_long ofs, u_long *bnp,
+		u_long *sizep, u_long *bop);
+static int fatchain(struct msdosfsmount *pmp, u_long start, u_long count,
+		u_long fillwith);
+static void fc_lookup(struct denode *dep, u_long findcn, u_long *frcnp,
+		u_long *fsrcnp);
+static void updatefats(struct msdosfsmount *pmp, struct m_buf *bp, u_long fatbn);
 static __inline void
 		usemap_alloc(struct msdosfsmount *pmp, u_long cn);
 static __inline void
 		usemap_free(struct msdosfsmount *pmp, u_long cn);
-static int	clusteralloc1(struct msdosfsmount *pmp, u_long start,
-		    u_long count, u_long fillwith, u_long *retcluster,
-		    u_long *got);
+static int clusteralloc1(struct msdosfsmount *pmp, u_long start, u_long count,
+		u_long, u_long *, u_long *);
 
 static void
 fatblock(struct msdosfsmount *pmp, u_long ofs, u_long *bnp, u_long *sizep,

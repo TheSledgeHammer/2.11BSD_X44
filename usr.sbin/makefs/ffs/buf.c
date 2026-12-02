@@ -55,22 +55,16 @@ __RCSID("$NetBSD: buf.c,v 1.11.2.1 2004/06/22 07:16:55 tron Exp $");
 #include <util.h>
 
 #include "makefs.h"
-
-#include <ufs/ufs/dinode.h>
-#include <ufs/ffs/fs.h>
-
 #include "ffs/buf.h"
-#include "ufs_inode.h"
 
-extern int sectorsize;		/* XXX: from ffs.c & mkfs.c */
-
-TAILQ_HEAD(buftailhead, buf) buftail;
+TAILQ_HEAD(buftailhead, makefs_buf) buftail;
 
 int
-bread(int fd, struct fs *fs, daddr_t blkno, int size, struct buf **bpp)
+bread(struct makefs_vnode *vp, daddr_t blkno, int size, struct makefs_buf **bpp)
 {
 	off_t	offset;
 	ssize_t	rv;
+	fsinfo_t *fs = vp->fs;
 
 	assert (fs != NULL);
 	assert (bpp != NULL);
@@ -78,16 +72,16 @@ bread(int fd, struct fs *fs, daddr_t blkno, int size, struct buf **bpp)
 	if (debug & DEBUG_BUF_BREAD)
 		printf("bread: fs %p blkno %lld size %d\n",
 		    fs, (long long)blkno, size);
-	*bpp = getblk(fd, fs, blkno, size);
-	offset = (*bpp)->b_blkno * sectorsize;	/* XXX */
+	*bpp = getblk(vp, blkno, size);
+	offset = (*bpp)->b_blkno * fs->sectorsize + fs->offset;
 	if (debug & DEBUG_BUF_BREAD)
 		printf("bread: bp %p blkno %lld offset %lld bcount %ld\n",
-		    (*bpp), (long long)(*bpp)->b_blkno, (long long) offset,
+		    (*bpp), (long long)(*bpp)->b_blkno, (long long)offset,
 		    (*bpp)->b_bcount);
-	if (lseek((*bpp)->b_fd, offset, SEEK_SET) == -1)
+	if (lseek((*bpp)->b_fs->fd, offset, SEEK_SET) == -1)
 		err(1, "bread: lseek %lld (%lld)",
 		    (long long)(*bpp)->b_blkno, (long long)offset);
-	rv = read((*bpp)->b_fd, (*bpp)->b_data, (*bpp)->b_bcount);
+	rv = read((*bpp)->b_fs->fd, (*bpp)->b_data, (*bpp)->b_bcount);
 	if (debug & DEBUG_BUF_BREAD)
 		printf("bread: read %ld (%lld) returned %d\n",
 		    (*bpp)->b_bcount, (long long)offset, (int)rv);
@@ -102,7 +96,7 @@ bread(int fd, struct fs *fs, daddr_t blkno, int size, struct buf **bpp)
 }
 
 void
-brelse(struct buf *bp)
+brelse(struct makefs_buf *bp)
 {
 
 	assert (bp != NULL);
@@ -132,20 +126,21 @@ brelse(struct buf *bp)
 }
 
 int
-bwrite(struct buf *bp)
+bwrite(struct makefs_buf *bp)
 {
 	off_t	offset;
 	ssize_t	rv;
+	fsinfo_t *fs = bp->b_fs;
 
 	assert (bp != NULL);
-	offset = bp->b_blkno * sectorsize;	/* XXX */
+	offset = bp->b_blkno * fs->sectorsize + fs->offset;
 	if (debug & DEBUG_BUF_BWRITE)
 		printf("bwrite: bp %p blkno %lld offset %lld bcount %ld\n",
-		    bp, (long long)bp->b_blkno, (long long) offset,
+		    bp, (long long)bp->b_blkno, (long long)offset,
 		    bp->b_bcount);
-	if (lseek(bp->b_fd, offset, SEEK_SET) == -1)
+	if (lseek(bp->b_fs->fd, offset, SEEK_SET) == -1)
 		return (errno);
-	rv = write(bp->b_fd, bp->b_data, bp->b_bcount);
+	rv = write(bp->b_fs->fd, bp->b_data, bp->b_bcount);
 	if (debug & DEBUG_BUF_BWRITE)
 		printf("bwrite: write %ld (offset %lld) returned %lld\n",
 		    bp->b_bcount, (long long)offset, (long long)rv);
@@ -160,7 +155,7 @@ bwrite(struct buf *bp)
 void
 bcleanup(void)
 {
-	struct buf *bp;
+	struct makefs_buf *bp;
 
 	/*
 	 * XXX	this really shouldn't be necessary, but i'm curious to
@@ -180,11 +175,11 @@ bcleanup(void)
 	printf("bcleanup: done\n");
 }
 
-struct buf *
-getblk(int fd, struct fs *fs, daddr_t blkno, int size)
+struct makefs_buf *
+getblk(struct makefs_vnode *vp, daddr_t blkno, int size)
 {
 	static int buftailinitted;
-	struct buf *bp;
+	struct makefs_buf *bp;
 	void *n;
 
 	assert (fs != NULL);
@@ -211,8 +206,7 @@ getblk(int fd, struct fs *fs, daddr_t blkno, int size)
 
 		bp->b_bufsize = 0;
 		bp->b_blkno = bp->b_lblkno = blkno;
-		bp->b_fd = fd;
-		bp->b_fs = fs;
+		bp->b_fs = vp->fs;
 		bp->b_data = NULL;
 		TAILQ_INSERT_HEAD(&buftail, bp, b_tailq);
 	}

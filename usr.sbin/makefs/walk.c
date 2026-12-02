@@ -60,11 +60,11 @@ __RCSID("$NetBSD: walk.c,v 1.32 2022/04/09 10:05:35 riastradh Exp $");
 #include "makefs.h"
 #include "mtree.h"
 
-static	void	 apply_specdir(const char *, NODE *, fsnode *, int);
-static	void	 apply_specentry(const char *, NODE *, fsnode *);
-static	fsnode	*create_fsnode(const char *, const char *, const char *,
-			       struct stat *);
-static	fsinode	*link_check(fsinode *);
+static void apply_specdir(const char*, NODE*, fsnode*, int);
+static void apply_specentry(const char*, NODE*, fsnode*);
+static fsnode* create_fsnode(const char*, const char*, const char*,
+		struct stat*);
+static fsinode* link_check(fsinode*);
 
 
 /*
@@ -79,13 +79,13 @@ fsnode *
 walk_dir(const char *root, const char *dir, fsnode *parent, fsnode *join,
     int replace, int follow)
 {
-	fsnode		*first, *cur, *prev, *last;
-	DIR		*dirp;
-	struct dirent	*dent;
-	char		path[MAXPATHLEN + 1];
-	struct stat	stbuf;
-	char		*name, *rp;
-	int		dot, len;
+	fsnode *first, *cur, *prev, *last;
+	DIR *dirp;
+	struct dirent *dent;
+	char path[MAXPATHLEN + 1];
+	struct stat stbuf;
+	char *name, *rp;
+	int dot, len;
 
 	assert(root != NULL);
 	assert(dir != NULL);

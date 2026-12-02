@@ -47,8 +47,12 @@
  * October 1992
  */
 
+#if HAVE_NBTOOL_CONFIG_H
+#include "nbtool_config.h"
+#endif
+
 #include <sys/cdefs.h>
-__FBSDID("$FreeBSD$");
+//__FBSDID("$FreeBSD$");
 
 #include <sys/param.h>
 #include <sys/endian.h>
@@ -57,9 +61,9 @@ __FBSDID("$FreeBSD$");
 #include <stdio.h>
 #include <string.h>
 
-#include <fs/msdosfs/bpb.h>
+#include <bpb.h>
 #include "msdos/direntry.h"
-#include <fs/msdosfs/msdosfsmount.h>
+#include <msdosfsmount.h>
 
 #include "makefs.h"
 #include "msdos.h"

@@ -41,23 +41,40 @@
 #include <sys/param.h>
 #include <sys/queue.h>
 
-struct buf {
-	void *		b_data;
-	long		b_bufsize;
-	long		b_bcount;
-	daddr_t		b_blkno;
-	daddr_t		b_lblkno;
-	int			b_fd;
-	struct fs 	*b_fs;
+#include <stdio.h>
+#include <string.h>
+#include <errno.h>
+#include <time.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <err.h>
 
-	TAILQ_ENTRY(buf)	b_tailq;
+struct componentname {
+	char *cn_nameptr;
+	size_t cn_namelen;
 };
 
-void		bcleanup(void);
-int			bread(int, struct fs *, daddr_t, int, struct buf **);
-void		brelse(struct buf *);
-int			bwrite(struct buf *);
-struct buf 	*getblk(int, struct fs *, daddr_t, int);
+struct makefs_fsinfo;
+struct makefs_vnode {
+	struct makefs_fsinfo *fs;
+	void *v_data;
+};
+
+struct makefs_buf {
+	void *b_data;
+	long b_bufsize;
+	long b_bcount;
+	daddr_t	b_blkno;
+	daddr_t	b_lblkno;
+	struct makefs_fsinfo *b_fs;
+	TAILQ_ENTRY(makefs_buf) b_tailq;
+};
+
+void bcleanup(void);
+int	bread(struct makefs_vnode *, daddr_t, int, struct makefs_buf **);
+void brelse(struct makefs_buf *);
+int	bwrite(struct makefs_buf *);
+struct makefs_buf *getblk(struct makefs_vnode *, daddr_t, int);
 
 #define	bdwrite(bp)	bwrite(bp)
 #define	clrbuf(bp)	memset((bp)->b_data, 0, (u_int)(bp)->b_bcount)

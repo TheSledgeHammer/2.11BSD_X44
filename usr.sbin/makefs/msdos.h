@@ -36,35 +36,26 @@
 #define NOCRED NULL
 
 #define MSDOSFS_DPRINTF(args) do {	\
-	if (debug & DEBUG_MSDOSFS)	\
-		printf args;		\
+	if (debug & DEBUG_MSDOSFS)		\
+		printf args;				\
 } while (0);
 
-
+struct makefs_buf;
+struct makefs_vnode;
 struct denode;
 struct fsnode;
 struct msdosfsmount;
-
-struct componentname {
-	char *cn_nameptr;
-	size_t cn_namelen;
-};
-
-struct m_vnode;
-struct m_buf;
+struct msdos_options;
 
 int msdosfs_fsiflush(struct msdosfsmount *);
-struct msdosfsmount *msdosfs_mount(struct m_vnode *);
-int msdosfs_root(struct msdosfsmount *, struct m_vnode *);
+struct msdosfsmount *msdosfs_mount(struct makefs_vnode *, struct msdos_options *, int);
+int msdosfs_root(struct msdosfsmount *, struct makefs_vnode *);
 
 struct denode *msdosfs_mkfile(const char *, struct denode *, fsnode *);
 struct denode *msdosfs_mkdire(const char *, struct denode *, fsnode *);
 
-int m_readde(struct denode *dep, struct m_buf **bpp, struct direntry **epp);
-int m_readep(struct msdosfsmount *pmp, u_long dirclust, u_long diroffset,
-    struct m_buf **bpp, struct direntry **epp);
-int m_extendfile(struct denode *dep, u_long count, struct m_buf **bpp,
-    u_long *ncp, int flags);
+int m_readde(struct denode *, struct makefs_buf **, struct direntry **);
+int m_readep(struct msdosfsmount *, u_long, u_long, struct makefs_buf **, struct direntry **);
+int m_extendfile(struct denode *, u_long, struct makefs_buf **, u_long *, int);
 
-struct msdosfsmount *m_msdosfs_mount(struct m_vnode *devvp);
 #endif

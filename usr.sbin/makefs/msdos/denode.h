@@ -29,11 +29,11 @@
  */
 #pragma once
 /* Ensure that struct denode uses the local m_buf structure and not sys/buf.h */
-#define buf m_buf
+#define buf makefs_buf
 struct vn_clusterw {
 	/* Not interesting for msdosfs makefs. */
 };
 #include "../ffs/buf.h"
 /* struct direntry needs to be defined to included denode.h */
 #include "msdos/direntry.h"
-#include <fs/msdosfs/denode.h>
+#include <denode.h>

@@ -61,28 +61,32 @@ __FBSDID("$FreeBSD$");
 #include <stdlib.h>
 #include <util.h>
 
-#include <msdosfs/bootsect.h>
-#include <msdosfs/bpb.h>
-#include "msdos/denode.h"
-#include <msdosfs/fat.h>
-#include <msdosfs/msdosfsmount.h>
+#include <ffs/buf.h>
 
-#include <mkfs_msdos.h>
+#include <bpb.h>
+#include <bootsect.h>
+#include "msdos/denode.h"
+#include <msdosfsmount.h>
+#include <fat.h>
 
 #include "makefs.h"
 #include "msdos.h"
+#include <mkfs_msdos.h>
 
 struct msdosfsmount *
-m_msdosfs_mount(struct m_vnode *devvp)
+msdosfs_mount(struct makefs_vnode *devvp, struct msdos_options *m, int flags)
 {
 	struct msdosfsmount *pmp = NULL;
-	struct m_buf *bp;
+	struct buf *bp;
 	union bootsector *bsp;
 	struct byte_bpb33 *b33;
 	struct byte_bpb50 *b50;
 	struct byte_bpb710 *b710;
 	uint8_t SecPerClust;
-	int	ronly = 0, error;
+	int	ronly = 0, error, tmp;
+	int	bsize;
+	//struct msdos_options *m = (struct msdos_options *)specific;
+	uint64_t psize = m->create_size;
 	unsigned secsize = 512;
 
 	MSDOSFS_DPRINTF(("%s(bread 0)\n", __func__));
@@ -94,14 +98,18 @@ m_msdosfs_mount(struct m_vnode *devvp)
 	b50 = (struct byte_bpb50 *)bsp->bs50.bsBPB;
 	b710 = (struct byte_bpb710 *)bsp->bs710.bsBPB;
 
-	if (bsp->bs50.bsBootSectSig0 != BOOTSIG0 ||
-	    bsp->bs50.bsBootSectSig1 != BOOTSIG1) {
-		MSDOSFS_DPRINTF(("bootsig0 %d bootsig1 %d\n",
-		    bsp->bs50.bsBootSectSig0,
-		    bsp->bs50.bsBootSectSig1));
-		error = EINVAL;
-		goto error_exit;
-	}
+	if (!(flags & MSDOSFSMNT_GEMDOSFS)) {
+		if (bsp->bs50.bsBootSectSig0 != BOOTSIG0
+		    || bsp->bs50.bsBootSectSig1 != BOOTSIG1) {
+			DPRINTF(("bootsig0 %d bootsig1 %d\n",
+			    bsp->bs50.bsBootSectSig0,
+			    bsp->bs50.bsBootSectSig1));
+			error = EINVAL;
+			goto error_exit;
+		}
+		bsize = 0;
+	} else
+		bsize = 512;
 
 	pmp = ecalloc(1, sizeof(*pmp));
 	/*
@@ -128,15 +136,24 @@ m_msdosfs_mount(struct m_vnode *devvp)
 	    pmp->pm_FATsecs, pmp->pm_SecPerTrack, pmp->pm_Heads,
 	    pmp->pm_Media));
 
-	/* XXX - We should probably check more values here */
-	if (!pmp->pm_BytesPerSec || !SecPerClust
-		|| pmp->pm_SecPerTrack > 63) {
-		MSDOSFS_DPRINTF(("bytespersec %d secperclust %d "
-		    "secpertrack %d\n", pmp->pm_BytesPerSec,
-		    SecPerClust, pmp->pm_SecPerTrack));
-		error = EINVAL;
-		goto error_exit;
+	if (!(flags & MSDOSFSMNT_GEMDOSFS)) {
+		/* XXX - We should probably check more values here */
+    		if (!pmp->pm_BytesPerSec || !SecPerClust
+	    		|| pmp->pm_SecPerTrack > 63) {
+			DPRINTF(("bytespersec %d secperclust %d "
+			    "secpertrack %d\n",
+			    pmp->pm_BytesPerSec, SecPerClust,
+			    pmp->pm_SecPerTrack));
+			error = EINVAL;
+			goto error_exit;
+		}
 	}
+
+	pmp->pm_flags = flags & MSDOSFSMNT_MNTOPT;
+	if (pmp->pm_flags & MSDOSFSMNT_GEMDOSFS)
+		pmp->pm_flags |= MSDOSFSMNT_NOWIN95;
+	if (pmp->pm_flags & MSDOSFSMNT_NOWIN95)
+		pmp->pm_flags |= MSDOSFSMNT_SHORTNAME;
 
 	if (pmp->pm_Sectors == 0) {
 		pmp->pm_HiddenSects = getulong(b50->bpbHiddenSecs);
@@ -173,6 +190,49 @@ m_msdosfs_mount(struct m_vnode *devvp)
 	} else
 		pmp->pm_flags |= MSDOSFS_FATMIRROR;
 
+	if (flags & MSDOSFSMNT_GEMDOSFS) {
+		if (FAT32(pmp)) {
+			DPRINTF(("FAT32 for GEMDOS\n"));
+			/*
+			 * GEMDOS doesn't know FAT32.
+			 */
+			error = EINVAL;
+			goto error_exit;
+		}
+
+		/*
+		 * Check a few values (could do some more):
+		 * - logical sector size: power of 2, >= block size
+		 * - sectors per cluster: power of 2, >= 1
+		 * - number of sectors:   >= 1, <= size of partition
+		 */
+		if ( (SecPerClust == 0)
+		  || (SecPerClust & (SecPerClust - 1))
+		  || (pmp->pm_BytesPerSec < bsize)
+		  || (pmp->pm_BytesPerSec & (pmp->pm_BytesPerSec - 1))
+		  || (pmp->pm_HugeSectors == 0)
+		  || (pmp->pm_HugeSectors * (pmp->pm_BytesPerSec / bsize)
+		      > psize)) {
+			DPRINTF(("consistency checks for GEMDOS\n"));
+			error = EINVAL;
+			goto error_exit;
+		}
+		/*
+		 * XXX - Many parts of the msdosfs driver seem to assume that
+		 * the number of bytes per logical sector (BytesPerSec) will
+		 * always be the same as the number of bytes per disk block
+		 * Let's pretend it is.
+		 */
+		tmp = pmp->pm_BytesPerSec / bsize;
+		pmp->pm_BytesPerSec  = bsize;
+		pmp->pm_HugeSectors *= tmp;
+		pmp->pm_HiddenSects *= tmp;
+		pmp->pm_ResSectors  *= tmp;
+		pmp->pm_Sectors     *= tmp;
+		pmp->pm_FATsecs     *= tmp;
+		SecPerClust         *= tmp;
+	}
+
 	/* Check that fs has nonzero FAT size */
 	if (pmp->pm_FATsecs == 0) {
 		MSDOSFS_DPRINTF(("FATsecs is 0\n"));
@@ -195,11 +255,23 @@ m_msdosfs_mount(struct m_vnode *devvp)
 		pmp->pm_firstcluster = pmp->pm_rootdirblk + pmp->pm_rootdirsize;
 	}
 
+	pmp->pm_nmbrofclusters = (pmp->pm_HugeSectors - pmp->pm_firstcluster) /
+	    SecPerClust;
 	pmp->pm_maxcluster = ((pmp->pm_HugeSectors - pmp->pm_firstcluster) /
 	    SecPerClust) + 1;
 	pmp->pm_fatsize = pmp->pm_FATsecs * pmp->pm_BytesPerSec;
 
-	if (pmp->pm_fatmask == 0) {
+	if (flags & MSDOSFSMNT_GEMDOSFS) {
+		if (pmp->pm_nmbrofclusters <= (0xff0 - 2)) {
+			pmp->pm_fatmask = FAT12_MASK;
+			pmp->pm_fatmult = 3;
+			pmp->pm_fatdiv = 2;
+		} else {
+			pmp->pm_fatmask = FAT16_MASK;
+			pmp->pm_fatmult = 2;
+			pmp->pm_fatdiv = 1;
+		}
+	} else if (pmp->pm_fatmask == 0) {
 		if (pmp->pm_maxcluster
 		    <= ((CLUST_RSRVD - CLUST_FIRST) & FAT12_MASK)) {
 			/*
@@ -342,12 +414,13 @@ error_exit:
 }
 
 int
-msdosfs_root(struct msdosfsmount *pmp, struct m_vnode *vp) {
+msdosfs_root(struct msdosfsmount *pmp, struct makefs_vnode *vp)
+{
 	struct denode *ndep;
 	int error;
 
-	*vp = *(struct m_vnode *)pmp->pm_devvp;
-	if ((error = deget(pmp, MSDOSFSROOT, MSDOSFSROOT_OFS, 0, &ndep)) != 0) {
+	*vp = *(struct makefs_vnode *)pmp->pm_devvp;
+	if ((error = deget(pmp, MSDOSFSROOT, MSDOSFSROOT_OFS, &ndep)) != 0) {
 		errno = error;
 		return -1;
 	}
@@ -362,7 +435,7 @@ int
 msdosfs_fsiflush(struct msdosfsmount *pmp)
 {
 	struct fsinfo *fp;
-	struct m_buf *bp;
+	struct makefs_buf *bp;
 	int error;
 
 	if (pmp->pm_fsinfo == 0 || (pmp->pm_flags & MSDOSFS_FSIMOD) == 0) {

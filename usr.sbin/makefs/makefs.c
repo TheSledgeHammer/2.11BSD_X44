@@ -93,12 +93,12 @@ static	void	usage(fstype_t *, fsinfo_t *);
 int
 main(int argc, char *argv[])
 {
-	struct timeval	 start;
-	fstype_t	*fstype;
-	fsinfo_t	 fsoptions;
-	fsnode		*root;
-	int	 	 ch, i, len;
-	char		*specfile;
+	struct timeval start;
+	fstype_t *fstype;
+	fsinfo_t fsoptions;
+	fsnode *root;
+	int ch, i, len;
+	char *specfile;
 
 	setprogname(argv[0]);
 

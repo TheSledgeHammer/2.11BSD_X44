@@ -50,6 +50,12 @@
  * October 1992
  */
 
+#if HAVE_NBTOOL_CONFIG_H
+#include "nbtool_config.h"
+#endif
+
+#include <sys/cdefs.h>
+
 #include <sys/param.h>
 #include <sys/errno.h>
 
@@ -57,10 +63,10 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <fs/msdosfs/bpb.h>
+#include <bpb.h>
 #include "msdos/denode.h"
-#include <fs/msdosfs/fat.h>
-#include <fs/msdosfs/msdosfsmount.h>
+#include <fat.h>
+#include <msdosfsmount.h>
 
 #include "makefs.h"
 #include "msdos.h"
@@ -80,7 +86,7 @@ createde(struct denode *dep, struct denode *ddep, struct denode **depp,
 	u_long dirclust, diroffset;
 	struct direntry *ndep;
 	struct msdosfsmount *pmp = ddep->de_pmp;
-	struct m_buf *bp;
+	struct makefs_buf *bp;
 	daddr_t bn;
 	int blsize;
 
@@ -185,7 +191,7 @@ createde(struct denode *dep, struct denode *ddep, struct denode **depp,
 			else
 				diroffset = 0;
 		}
-		return deget(pmp, dirclust, diroffset, 0, depp);
+		return deget(pmp, dirclust, diroffset, depp);
 	}
 
 	return 0;
@@ -198,7 +204,7 @@ createde(struct denode *dep, struct denode *ddep, struct denode **depp,
  */
 int
 m_readep(struct msdosfsmount *pmp, u_long dirclust, u_long diroffset,
-    struct m_buf **bpp, struct direntry **epp)
+    struct makefs_buf **bpp, struct direntry **epp)
 {
 	int error;
 	daddr_t bn;
@@ -244,7 +250,7 @@ uniqdosname(struct denode *dep, struct componentname *cnp, u_char *cp)
 	int blsize;
 	u_long cn;
 	daddr_t bn;
-	struct m_buf *bp;
+	struct makefs_buf *bp;
 	int error;
 
 	if (pmp->pm_flags & MSDOSFSMNT_SHORTNAME)

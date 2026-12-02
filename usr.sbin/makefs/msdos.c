@@ -55,11 +55,11 @@ __FBSDID("$FreeBSD$");
 #include <dirent.h>
 #include <util.h>
 
-#include <mkfs_msdos.h>
 #include <fs/msdosfs/bpb.h>
 #include "msdos/direntry.h"
 #include "msdos/denode.h"
 #include <fs/msdosfs/msdosfsmount.h>
+#include <mkfs_msdos.h>
 
 #undef clrbuf
 #include "ffs/buf.h"
@@ -147,9 +147,10 @@ void
 msdos_makefs(const char *image, const char *dir, fsnode *root, fsinfo_t *fsopts)
 {
 	struct msdos_options_ex *msdos_opt = fsopts->fs_specific;
-	struct m_vnode vp, rootvp;
+	struct makefs_vnode vp, rootvp;
 	struct timeval start;
 	struct msdosfsmount *pmp;
+	uint32_t flags;
 
 	assert(image != NULL);
 	assert(dir != NULL);
@@ -183,7 +184,7 @@ msdos_makefs(const char *image, const char *dir, fsnode *root, fsinfo_t *fsopts)
 	fsopts->fd = open(image, O_RDWR);
 	vp.fs = fsopts;
 
-	if ((pmp = m_msdosfs_mount(&vp)) == NULL)
+	if ((pmp = msdosfs_mount(&vp, fsopts->fs_specific, flags)) == NULL)
 		err(1, "msdosfs_mount");
 
 	if (msdosfs_root(pmp, &rootvp) != 0)
@@ -261,8 +262,7 @@ msdos_populate_dir(const char *path, struct denode *dir, fsnode *root,
 			    cur->name);
 			continue;
 		}
-		if (msdosfs_mkfile(cur->contents ? cur->contents : pbuf, dir,
-		    cur) == NULL) {
+		if (msdosfs_mkfile(pbuf, dir, cur) == NULL) {
 			warn("msdosfs_mkfile %s", pbuf);
 			return -1;
 		}

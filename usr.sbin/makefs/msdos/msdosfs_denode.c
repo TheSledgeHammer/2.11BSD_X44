@@ -49,8 +49,12 @@
  * October 1992
  */
 
+#if HAVE_NBTOOL_CONFIG_H
+#include "nbtool_config.h"
+#endif
+
 #include <sys/cdefs.h>
-__FBSDID("$FreeBSD$");
+//__FBSDID("$FreeBSD$");
 
 #include <sys/param.h>
 #include <sys/errno.h>
@@ -59,12 +63,13 @@ __FBSDID("$FreeBSD$");
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include <util.h>
 
-#include <fs/msdosfs/bpb.h>
+#include <bpb.h>
+#include <msdosfsmount.h>
 #include "msdos/denode.h"
-#include <fs/msdosfs/fat.h>
-#include <fs/msdosfs/msdosfsmount.h>
+#include <fat.h>
+
+#include <util.h>
 
 #include "makefs.h"
 #include "msdos.h"
@@ -83,14 +88,12 @@ __FBSDID("$FreeBSD$");
  * depp	     - returns the address of the gotten denode.
  */
 int
-deget(struct msdosfsmount *pmp, u_long dirclust, u_long diroffset,
-    int lkflags __unused, struct denode **depp)
+deget(struct msdosfsmount *pmp, u_long dirclust, u_long diroffset, struct denode **depp)
 {
 	int error;
-	uint64_t inode;
 	struct direntry *direntptr;
 	struct denode *ldep;
-	struct m_buf *bp;
+	struct makefs_buf *bp;
 
 	MSDOSFS_DPRINTF(("deget(pmp %p, dirclust %lu, diroffset %lx, depp %p)\n",
 	    pmp, dirclust, diroffset, depp));
@@ -102,15 +105,15 @@ deget(struct msdosfsmount *pmp, u_long dirclust, u_long diroffset,
 	if (FAT32(pmp) && dirclust == MSDOSFSROOT)
 		dirclust = pmp->pm_rootdirblk;
 
-	inode = (uint64_t)pmp->pm_bpcluster * dirclust + diroffset;
-
 	ldep = ecalloc(1, sizeof(*ldep));
 	ldep->de_vnode = NULL;
 	ldep->de_flag = 0;
+	ldep->de_devvp = 0;
+	ldep->de_lockf = 0;
 	ldep->de_dirclust = dirclust;
 	ldep->de_diroffset = diroffset;
-	ldep->de_inode = inode;
 	ldep->de_pmp = pmp;
+	ldep->de_devvp = pmp->pm_devvp;
 	ldep->de_refcnt = 1;
 	fc_purge(ldep, 0);	/* init the FAT cache for this denode */
 	/*
@@ -126,7 +129,7 @@ deget(struct msdosfsmount *pmp, u_long dirclust, u_long diroffset,
 		 * exists), and then use the time and date from that entry
 		 * as the time and date for the root denode.
 		 */
-		ldep->de_vnode = (struct vnode *)-1;
+		ldep->de_vnode = (struct makefs_vnode *)-1;
 
 		ldep->de_Attributes = ATTR_DIRECTORY;
 		ldep->de_LowerCase = 0;
@@ -215,7 +218,7 @@ detrunc(struct denode *dep, u_long length, int flags, struct ucred *cred)
 	daddr_t bn;
 	int boff;
 	int isadir = dep->de_Attributes & ATTR_DIRECTORY;
-	struct m_buf *bp;
+	struct makefs_buf *bp;
 	struct msdosfsmount *pmp = dep->de_pmp;
 
 	MSDOSFS_DPRINTF(("detrunc(): file %s, length %lu, flags %x\n",

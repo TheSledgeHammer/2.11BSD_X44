@@ -157,9 +157,6 @@ static	void	ffs_write_inode(union dinode *, uint32_t, const fsinfo_t *);
 static  void	*ffs_build_dinode1(struct ufs1_dinode *, dirbuf_t *, fsnode *, fsnode *, fsinfo_t *);
 static  void	*ffs_build_dinode2(struct ufs2_dinode *, dirbuf_t *, fsnode *, fsnode *, fsinfo_t *);
 
-
-int	sectorsize;		/* XXX: for buf.c::getblk() */
-
 	/* publicly visible functions */
 
 void
@@ -434,7 +431,6 @@ ffs_validate(const char *dir, fsnode *root, fsinfo_t *fsopts)
 		printf("ffs_validate: dir %s; %lld bytes, %lld inodes\n",
 		    dir, (long long)fsopts->size, (long long)fsopts->inodes);
 	}
-    sectorsize = fsopts->sectorsize;	/* XXX - see earlier */
 		/* now check calculated sizes vs requested sizes */
 	if (fsopts->maxsize > 0 && fsopts->size > fsopts->maxsize) {
 		errx(1, "`%s' size of %lld is larger than the maxsize of %lld.",
@@ -445,7 +441,6 @@ ffs_validate(const char *dir, fsnode *root, fsinfo_t *fsopts)
 static void
 ffs_dump_fsinfo(fsinfo_t *f)
 {
-
 	ffs_opt_t	*fs = f->fs_specific;
 
 	printf("fsopts at %p\n", f);
@@ -587,10 +582,10 @@ ffs_create_image(const char *image, fsinfo_t *fsopts)
 static void
 ffs_size_dir(fsnode *root, fsinfo_t *fsopts)
 {
-	struct direct	tmpdir;
-	fsnode *	node;
-	int		curdirsize, this;
-	ffs_opt_t	*ffs_opts = fsopts->fs_specific;
+	struct direct tmpdir;
+	fsnode *node;
+	int curdirsize, this;
+	ffs_opt_t *ffs_opts = fsopts->fs_specific;
 
 	/* node may be NULL (empty directory) */
 	assert(fsopts != NULL);
@@ -893,14 +888,14 @@ ffs_populate_dir(const char *dir, fsnode *root, fsinfo_t *fsopts)
 static void
 ffs_write_file(union dinode *din, uint32_t ino, void *buf, fsinfo_t *fsopts)
 {
-	int 	isfile, ffd;
-	char	*fbuf, *p;
-	off_t	bufleft, chunk, offset;
+	int isfile, ffd;
+	char *fbuf, *p;
+	off_t bufleft, chunk, offset;
 	ssize_t nread;
-	struct inode	in;
-	struct buf  *bp;
-	ffs_opt_t	*ffs_opts = fsopts->fs_specific;
-	//struct vnode vp = (struct vnode *)fsopts;
+	struct inode in;
+	struct makefs_buf *bp;
+	ffs_opt_t *ffs_opts = fsopts->fs_specific;
+	struct makefs_vnode vp = { fsopts, NULL };
 
 	assert (din != NULL);
 	assert (buf != NULL);
@@ -913,7 +908,7 @@ ffs_write_file(union dinode *din, uint32_t ino, void *buf, fsinfo_t *fsopts)
 	p = NULL;
 
 	in.i_fs = (struct fs *)fsopts->superblock;
-//	in.i_devvp = vp;
+	in.i_devvp = (void *)&vp;
 
 	if (debug & DEBUG_FS_WRITE_FILE) {
 		printf(
@@ -1006,9 +1001,9 @@ ffs_write_file(union dinode *din, uint32_t ino, void *buf, fsinfo_t *fsopts)
 static void
 ffs_dump_dirbuf(dirbuf_t *dbuf, const char *dir, int needswap)
 {
-	doff_t		i;
-	struct direct	*de;
-	uint16_t	reclen;
+	doff_t i;
+	struct direct *de;
+	uint16_t reclen;
 
 	assert (dbuf != NULL);
 	assert (dir != NULL);
@@ -1031,9 +1026,9 @@ ffs_dump_dirbuf(dirbuf_t *dbuf, const char *dir, int needswap)
 static void
 ffs_make_dirbuf(dirbuf_t *dbuf, const char *name, fsnode *node, int needswap)
 {
-	struct direct	de, *dp;
-	uint16_t	llen, reclen;
-	u_char		*newbuf;
+	struct direct de, *dp;
+	uint16_t llen, reclen;
+	u_char *newbuf;
 
 	assert (dbuf != NULL);
 	assert (name != NULL);
@@ -1084,17 +1079,17 @@ ffs_make_dirbuf(dirbuf_t *dbuf, const char *name, fsnode *node, int needswap)
 static void
 ffs_write_inode(union dinode *dp, uint32_t ino, const fsinfo_t *fsopts)
 {
-	char		*buf;
+	char *buf;
 	struct ufs1_dinode *dp1;
 	struct ufs2_dinode *dp2, *dip;
-	struct cg	*cgp;
-	struct fs	*fs;
-	int		cg, cgino;
-	uint32_t	i;
-	daddr_t		d;
-	char		sbbuf[FFS_MAXBSIZE];
-	uint32_t	initediblk;
-	ffs_opt_t	*ffs_opts = fsopts->fs_specific;
+	struct cg *cgp;
+	struct fs *fs;
+	int cg, cgino;
+	uint32_t i;
+	daddr_t d;
+	char sbbuf[FFS_MAXBSIZE];
+	uint32_t initediblk;
+	ffs_opt_t *ffs_opts = fsopts->fs_specific;
 
 	assert (dp != NULL);
 	assert (ino > 0);
