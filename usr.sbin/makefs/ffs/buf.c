@@ -182,9 +182,8 @@ getblk(struct makefs_vnode *vp, daddr_t blkno, int size)
 	struct makefs_buf *bp;
 	void *n;
 
-	assert (fs != NULL);
 	if (debug & DEBUG_BUF_GETBLK)
-		printf("getblk: fs %p blkno %lld size %d\n", fs,
+		printf("getblk: fs %p blkno %lld size %d\n", vp->fs,
 		    (long long)blkno, size);
 
 	bp = NULL;
@@ -201,7 +200,7 @@ getblk(struct makefs_vnode *vp, daddr_t blkno, int size)
 		}
 	}
 	if (bp == NULL) {
-		if ((bp = calloc(1, sizeof(struct buf))) == NULL)
+		if ((bp = calloc(1, sizeof(struct makefs_buf))) == NULL)
 			err(1, "getblk: calloc");
 
 		bp->b_bufsize = 0;
