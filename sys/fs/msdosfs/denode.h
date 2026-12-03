@@ -121,7 +121,8 @@ struct fatcache {
 #define	FC_LASTMAP	0	/* entry the last call to pcbmap() resolved
 				 * to */
 #define	FC_LASTFC	1	/* entry for the last cluster in the file */
-
+#define	FC_NEXTTOLASTFC	2	/* entry for a close to the last cluster in
+				 * the file */
 #define	FCE_EMPTY	0xffffffff	/* doesn't represent an actual cluster # */
 
 /*
@@ -222,10 +223,10 @@ struct denode {
 #define	de_forw		de_chain[0]
 #define	de_back		de_chain[1]
 
+#if defined(_KERNEL) || defined(MAKEFS)
+
 #define	VTODE(vp)	((struct denode *)(vp)->v_data)
 #define	DETOV(de)	((de)->de_vnode)
-
-#ifdef _KERNEL
 
 #define	DETIMES(dep, acc, mod, cre, gmtoff) \
 	if ((dep)->de_flag & (DE_UPDATE | DE_CREATE | DE_ACCESS)) { \
@@ -258,6 +259,7 @@ struct defid {
 #endif
 };
 
+#ifdef _KERNEL
 extern struct vnodeops msdosfs_vnodeops;
 
 /*
@@ -294,6 +296,10 @@ int	msdosfs_advlock(struct vop_advlock_args *);
 int	msdosfs_reallocblks(struct vop_reallocblks_args *);
 int	msdosfs_pathconf(struct vop_pathconf_args *);
 int	msdosfs_update(struct vop_update_args *);
+#endif /* _KERNEL */
+
+struct proc;
+struct ucred;
 
 /*
  * Internal service routine prototypes.
@@ -301,7 +307,9 @@ int	msdosfs_update(struct vop_update_args *);
 int createde(struct denode *, struct denode *, struct denode **, struct componentname *);
 int deextend(struct denode *, u_long, struct ucred *);
 int deget(struct msdosfsmount *, u_long, u_long, struct denode **);
+#ifdef _KERNEL
 int detrunc(struct denode *, u_long, int, struct ucred *, struct proc *);
+#endif /* _KERNEL */
 int deupdat(struct denode *, int);
 int doscheckpath(struct denode *, struct denode *);
 int dosdirempty(struct denode *);
@@ -311,5 +319,9 @@ void reinsert(struct denode *);
 int removede(struct denode *, struct denode *);
 int uniqdosname(struct denode *, struct componentname *, u_char *);
 int findwin95(struct denode *);
-#endif	/* _KERNEL */
+
+#ifdef MAKEFS
+int detrunc(struct denode *, u_long, int, struct ucred *);
+#endif /* MAKEFS */
+#endif	/* _KERNEL || MAKEFS  */
 #endif	/* !_MSDOSFS_DENODE_H_ */

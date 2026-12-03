@@ -81,7 +81,7 @@
 
 #define	MSDOSFSEOF(cn, fatmask)	(((cn) & CLUST_EOFS) == (CLUST_EOFS & (fatmask)))
 
-#ifdef _KERNEL
+#if defined(_KERNEL) || defined(MAKEFS)
 /*
  * These are the values for the function argument to the function
  * fatentry().
@@ -95,14 +95,23 @@
  */
 #define	DE_CLEAR	1	/* Zero out the blocks allocated */
 
-int pcbmap (struct denode *, u_long, daddr_t *, u_long *, int *);
-int clusterfree (struct msdosfsmount *, u_long, u_long *);
-int clusteralloc (struct msdosfsmount *, u_long, u_long, u_long *, u_long *);
-int extendfile (struct denode *, u_long, struct buf **, u_long *, int);
-int fatentry (int, struct msdosfsmount *, u_long, u_long *, u_long);
-void fc_purge (struct denode *, u_int);
-void fc_lookup (struct denode *, u_long, u_long *, u_long *);
-int fillinusemap (struct msdosfsmount *);
-int freeclusterchain (struct msdosfsmount *, u_long);
-#endif	/* _KERNEL */
+int pcbmap(struct denode *, u_long, daddr_t *, u_long *, int *);
+#ifdef _KERNEL
+int clusterfree(struct msdosfsmount *, u_long, u_long *);
+int clusteralloc(struct msdosfsmount *, u_long, u_long, u_long *, u_long *);
+#endif /* _KERNEL */
+int extendfile(struct denode *, u_long, struct buf **, u_long *, int);
+int fatentry(int, struct msdosfsmount *, u_long, u_long *, u_long);
+void fc_purge(struct denode *, u_int);
+#ifndef MAKEFS
+void fc_lookup(struct denode *, u_long, u_long *, u_long *);
+#endif /* MAKEFS */
+int fillinusemap(struct msdosfsmount *);
+int freeclusterchain(struct msdosfsmount *, u_long);
+
+#ifdef MAKEFS
+void clusterfree(struct msdosfsmount *, u_long);
+int clusteralloc(struct msdosfsmount *, u_long, u_long, u_long, u_long *, u_long *);
+#endif /* MAKEFS */
+#endif	/* _KERNEL || MAKEFS */
 #endif	/* !_FS_MSDOSFS_FAT_H_ */

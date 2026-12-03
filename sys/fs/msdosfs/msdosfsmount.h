@@ -52,6 +52,7 @@
 
 #include <sys/mount.h>
 
+#ifndef MAKEFS
 /*
  *  Arguments to mount MSDOS filesystems.
  */
@@ -69,6 +70,7 @@ struct msdosfs_args {
 	mode_t  			dirmask;	/* v2: mask to be applied for msdosfs perms */
 	int					gmtoff;		/* v3: offset from UTC in seconds */
 };
+#endif /* MAKEFS */
 
 /*
  * Msdosfs mount options:
@@ -87,12 +89,16 @@ struct msdosfs_args {
 #define	MSDOSFSMNT_RONLY		0x80000000	/* mounted read-only	*/
 #define	MSDOSFSMNT_WAITONFAT	0x40000000	/* mounted synchronous	*/
 #define	MSDOSFS_FATMIRROR		0x20000000	/* FAT is mirrored */
+#define	MSDOSFS_FSIMOD		    0x01000000
 
 #define MSDOSFSMNT_BITS "\177\20" \
     "b\00shortname\0b\01longname\0b\02nowin95\0b\03gemdosfs\0b\04mntversioned\0" \
     "b\037ronly\0b\036waitonfat\0b\035fatmirror\0"
 
-#ifdef _KERNEL
+#if defined(_KERNEL) || defined(MAKEFS)
+struct vnode;
+struct netexport;
+
 /*
  * Layout of the mount control block for a msdos filesystem.
  */
@@ -226,6 +232,7 @@ struct msdosfsmount {
 	 ? roottobn((pmp), (dirofs)) \
 	 : cntobn((pmp), (dirclu)))
 
+#ifdef _KERNEL
 /*
  * Prototypes for MSDOSFS virtual filesystem operations
  */
@@ -233,4 +240,5 @@ int msdosfs_init(struct vfsconf *);
 void msdosfs_reinit(void);
 //void msdosfs_done (void);
 #endif /* _KERNEL */
+#endif /* _KERNEL || MAKEFS */
 #endif /* !_MSDOSFS_MSDOSFSMOUNT_H_ */
