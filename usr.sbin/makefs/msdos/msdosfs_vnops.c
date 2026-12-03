@@ -229,7 +229,7 @@ msdosfs_findslot(struct denode *dp, struct componentname *cnp)
 				break;
 			return (error);
 		}
-		error = bread((void *)pmp->pm_devvp, bn, blsize, 0, &bp);
+		error = bread((void *)pmp->pm_devvp, bn, blsize, &bp);
 		if (error) {
 			return (error);
 		}
@@ -509,8 +509,7 @@ msdosfs_wfile(const char *path, struct denode *dep, fsnode *node)
 
 		MSDOSFS_DPRINTF(("%s(cn=%lu, bn=%llu, blsize=%d)\n",
 		    __func__, cn, (unsigned long long)bn, blsize));
-		if ((error = bread((void *)pmp->pm_devvp, bn, blsize, 0,
-		    &bp)) != 0) {
+		if ((error = bread((void *)pmp->pm_devvp, bn, blsize, &bp)) != 0) {
 			MSDOSFS_DPRINTF(("bread %d\n", error));
 			goto out;
 		}
@@ -600,7 +599,7 @@ msdosfs_mkdire(const char *path, struct denode *pdep, fsnode *node)
 	MSDOSFS_DPRINTF(("%s(newcluster %lu, bn=%lu)\n",
 	    __func__, newcluster, bn));
 	/* always succeeds */
-	bp = getblk((void *)pmp->pm_devvp, bn, pmp->pm_bpcluster, 0, 0, 0);
+	bp = getblk((void *)pmp->pm_devvp, bn, pmp->pm_bpcluster);
 	memset(bp->b_data, 0, pmp->pm_bpcluster);
 	memcpy(bp->b_data, &dosdirtemplate, sizeof dosdirtemplate);
 	denp = (struct direntry *)bp->b_data;

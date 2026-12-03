@@ -129,8 +129,7 @@ createde(struct denode *dep, struct denode *ddep, struct denode **depp,
 	diroffset = ddep->de_fndoffset;
 	if (dirclust != MSDOSFSROOT)
 		diroffset &= pmp->pm_crbomask;
-	if ((error = bread((void *)pmp->pm_devvp, bn, blsize, NOCRED,
-	    &bp)) != 0) {
+	if ((error = bread((void *)pmp->pm_devvp, bn, blsize, &bp)) != 0) {
 		return error;
 	}
 	ndep = bptoep(pmp, bp, ddep->de_fndoffset);
@@ -159,8 +158,7 @@ createde(struct denode *dep, struct denode *ddep, struct denode **depp,
 				if (error)
 					return error;
 
-				error = bread((void *)pmp->pm_devvp, bn, blsize,
-					      NOCRED, &bp);
+				error = bread((void *)pmp->pm_devvp, bn, blsize, &bp);
 				if (error) {
 					return error;
 				}
@@ -215,8 +213,7 @@ m_readep(struct msdosfsmount *pmp, u_long dirclust, u_long diroffset,
 	    && de_blk(pmp, diroffset + blsize) > pmp->pm_rootdirsize)
 		blsize = de_bn2off(pmp, pmp->pm_rootdirsize) & pmp->pm_crbomask;
 	bn = detobn(pmp, dirclust, diroffset);
-	if ((error = bread((void *)pmp->pm_devvp, bn, blsize, NOCRED,
-	    bpp)) != 0) {
+	if ((error = bread((void *)pmp->pm_devvp, bn, blsize, bpp)) != 0) {
 		*bpp = NULL;
 		return (error);
 	}
@@ -231,7 +228,7 @@ m_readep(struct msdosfsmount *pmp, u_long dirclust, u_long diroffset,
  * entry within the block.
  */
 int
-m_readde(struct denode *dep, struct m_buf **bpp, struct direntry **epp)
+m_readde(struct denode *dep, struct makefs_buf **bpp, struct direntry **epp)
 {
 
 	return (m_readep(dep->de_pmp, dep->de_dirclust, dep->de_diroffset,
@@ -274,13 +271,12 @@ uniqdosname(struct denode *dep, struct componentname *cnp, u_char *cp)
 					return 0;
 				return error;
 			}
-			error = bread((void *)pmp->pm_devvp, bn, blsize,
-			    NOCRED, &bp);
+			error = bread((void *)pmp->pm_devvp, bn, blsize, &bp);
 			if (error) {
 				return error;
 			}
 			for (dentp = (struct direntry *)bp->b_data;
-			     (char *)dentp < bp->b_data + blsize;
+			     (char *)dentp < (char *)bp->b_data + blsize;
 			     dentp++) {
 				if (dentp->deName[0] == SLOT_EMPTY) {
 					/*

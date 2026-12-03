@@ -74,7 +74,6 @@
 #include "makefs.h"
 #include "msdos.h"
 
-
 /*
  * If deget() succeeds it returns with the gotten denode locked().
  *
@@ -129,7 +128,7 @@ deget(struct msdosfsmount *pmp, u_long dirclust, u_long diroffset, struct denode
 		 * exists), and then use the time and date from that entry
 		 * as the time and date for the root denode.
 		 */
-		ldep->de_vnode = (struct makefs_vnode *)-1;
+		ldep->de_vnode = (struct vnode *)-1;
 
 		ldep->de_Attributes = ATTR_DIRECTORY;
 		ldep->de_LowerCase = 0;
@@ -276,8 +275,7 @@ detrunc(struct denode *dep, u_long length, int flags, struct ucred *cred)
 	if ((boff = length & pmp->pm_crbomask) != 0) {
 		if (isadir) {
 			bn = cntobn(pmp, eofentry);
-			error = bread((void *)pmp->pm_devvp, bn,
-			    pmp->pm_bpcluster, 0, &bp);
+			error = bread((void *)pmp->pm_devvp, bn, pmp->pm_bpcluster, &bp);
 			if (error) {
 				brelse(bp);
 				MSDOSFS_DPRINTF(("detrunc(): bread fails %d\n",
@@ -319,7 +317,7 @@ detrunc(struct denode *dep, u_long length, int flags, struct ucred *cred)
 	 * Now free the clusters removed from the file because of the
 	 * truncation.
 	 */
-	if (chaintofree != 0 && !MSDOSFSEOF(pmp, chaintofree))
+	if (chaintofree != 0 && !MSDOSFSEOF(pmp->pm_fatmask, chaintofree))
 		freeclusterchain(pmp, chaintofree);
 
 	return (0);
@@ -360,7 +358,7 @@ deextend(struct denode *dep, u_long length, struct ucred *cred)
 		error = m_extendfile(dep, count, NULL, NULL, DE_CLEAR);
 		if (error) {
 			/* truncate the added clusters away again */
-			(void) detrunc(dep, dep->de_FileSize, 0, cred);
+			(void)detrunc(dep, dep->de_FileSize, 0, cred);
 			return (error);
 		}
 	}

@@ -2,7 +2,7 @@
 #
 
 MSDOS=	${NETBSDSRCDIR}/sys/fs/msdosfs
-MSDOS_NEWFS=	${NETBSDSRCDIR}/sbin/newfs_msdos
+MSDOS_NEWFS= ${NETBSDSRCDIR}/sbin/newfs_msdos
 
 .PATH:	${.CURDIR}/msdos ${MSDOS} ${MSDOS_NEWFS} ${NETBSDSRCDIR}/sys/dev
 

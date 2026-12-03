@@ -49,7 +49,7 @@
 
 #include <sys/cdefs.h>
 /* $NetBSD: msdosfs_vfsops.c,v 1.10 2016/01/30 09:59:27 mlelstv Exp $ */
-__FBSDID("$FreeBSD$");
+//__FBSDID("$FreeBSD$");
 
 #include <sys/param.h>
 #include <sys/mount.h>
@@ -77,7 +77,7 @@ struct msdosfsmount *
 msdosfs_mount(struct makefs_vnode *devvp, struct msdos_options *m, int flags)
 {
 	struct msdosfsmount *pmp = NULL;
-	struct buf *bp;
+	struct makefs_buf *bp;
 	union bootsector *bsp;
 	struct byte_bpb33 *b33;
 	struct byte_bpb50 *b50;
@@ -90,7 +90,7 @@ msdosfs_mount(struct makefs_vnode *devvp, struct msdos_options *m, int flags)
 	unsigned secsize = 512;
 
 	MSDOSFS_DPRINTF(("%s(bread 0)\n", __func__));
-	if ((error = bread((void *)devvp, 0, secsize, 0, &bp)) != 0)
+	if ((error = bread((void *)devvp, 0, secsize, &bp)) != 0)
 		goto error_exit;
 
 	bsp = (union bootsector *)bp->b_data;
@@ -101,7 +101,7 @@ msdosfs_mount(struct makefs_vnode *devvp, struct msdos_options *m, int flags)
 	if (!(flags & MSDOSFSMNT_GEMDOSFS)) {
 		if (bsp->bs50.bsBootSectSig0 != BOOTSIG0
 		    || bsp->bs50.bsBootSectSig1 != BOOTSIG1) {
-			DPRINTF(("bootsig0 %d bootsig1 %d\n",
+			MSDOSFS_DPRINTF(("bootsig0 %d bootsig1 %d\n",
 			    bsp->bs50.bsBootSectSig0,
 			    bsp->bs50.bsBootSectSig1));
 			error = EINVAL;
@@ -140,7 +140,7 @@ msdosfs_mount(struct makefs_vnode *devvp, struct msdos_options *m, int flags)
 		/* XXX - We should probably check more values here */
     		if (!pmp->pm_BytesPerSec || !SecPerClust
 	    		|| pmp->pm_SecPerTrack > 63) {
-			DPRINTF(("bytespersec %d secperclust %d "
+			MSDOSFS_DPRINTF(("bytespersec %d secperclust %d "
 			    "secpertrack %d\n",
 			    pmp->pm_BytesPerSec, SecPerClust,
 			    pmp->pm_SecPerTrack));
@@ -192,7 +192,7 @@ msdosfs_mount(struct makefs_vnode *devvp, struct msdos_options *m, int flags)
 
 	if (flags & MSDOSFSMNT_GEMDOSFS) {
 		if (FAT32(pmp)) {
-			DPRINTF(("FAT32 for GEMDOS\n"));
+			MSDOSFS_DPRINTF(("FAT32 for GEMDOS\n"));
 			/*
 			 * GEMDOS doesn't know FAT32.
 			 */
@@ -213,7 +213,7 @@ msdosfs_mount(struct makefs_vnode *devvp, struct msdos_options *m, int flags)
 		  || (pmp->pm_HugeSectors == 0)
 		  || (pmp->pm_HugeSectors * (pmp->pm_BytesPerSec / bsize)
 		      > psize)) {
-			DPRINTF(("consistency checks for GEMDOS\n"));
+			MSDOSFS_DPRINTF(("consistency checks for GEMDOS\n"));
 			error = EINVAL;
 			goto error_exit;
 		}
@@ -340,7 +340,7 @@ msdosfs_mount(struct makefs_vnode *devvp, struct msdos_options *m, int flags)
 		 *	padded at the end or in the middle?
 		 */
 		if ((error = bread((void *)devvp, pmp->pm_fsinfo,
-		    pmp->pm_BytesPerSec, 0, &bp)) != 0)
+		    pmp->pm_BytesPerSec, &bp)) != 0)
 			goto error_exit;
 		fp = (struct fsinfo *)bp->b_data;
 		if (!memcmp(fp->fsisig1, "RRaA", 4)
@@ -443,7 +443,7 @@ msdosfs_fsiflush(struct msdosfsmount *pmp)
 		goto out;
 	}
 	error = bread((void *)pmp->pm_devvp, pmp->pm_fsinfo,
-	    pmp->pm_BytesPerSec, NOCRED, &bp);
+	    pmp->pm_BytesPerSec, &bp);
 	if (error != 0) {
 		brelse(bp);
 		goto out;
