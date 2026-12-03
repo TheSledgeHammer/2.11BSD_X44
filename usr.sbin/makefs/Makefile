@@ -4,7 +4,7 @@
 .include <bsd.own.mk>
 
 PROG=	makefs
-SRCS= cd9660.c ffs.c
+SRCS= cd9660.c ffs.c msdos.c
 SRCS+= getid.c makefs.c misc.c pack_dev.c spec.c walk.c 
 MAN=	makefs.8
 
@@ -17,7 +17,7 @@ CPPFLAGS+=	-I${.CURDIR} -I${MKNODSRC} -I${MTREESRC} -DMAKEFS
 
 .include "${.CURDIR}/cd9660/Makefile.inc"
 .include "${.CURDIR}/ffs/Makefile.inc"
-#.include "${.CURDIR}/msdos/Makefile.inc"
+.include "${.CURDIR}/msdos/Makefile.inc"
 
 .if defined(HOSTPROG)
 LDADD+=	-lm
@@ -29,6 +29,6 @@ COPTS.cd9660.c+=		${GCC_NO_STRINGOP_TRUNCATION} ${GCC_NO_FORMAT_TRUNCATION}
 COPTS.cd9660_conversion.c+=	${GCC_NO_FORMAT_TRUNCATION}
 .endif
 
-WARNS?=5
+WARNS?=2
 
 .include <bsd.prog.mk>

@@ -58,4 +58,4 @@ int m_readde(struct denode *, struct makefs_buf **, struct direntry **);
 int m_readep(struct msdosfsmount *, u_long, u_long, struct makefs_buf **, struct direntry **);
 int m_extendfile(struct denode *, u_long, struct makefs_buf **, u_long *, int);
 
-#endif
+#endif /* _MAKEFS_MSDOS_H */
