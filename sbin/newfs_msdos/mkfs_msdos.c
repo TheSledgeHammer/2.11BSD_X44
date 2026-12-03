@@ -908,7 +908,7 @@ getstdfmt(const char *fmt, struct bpb *bpb)
 {
     u_int x, i;
 
-	x = nitems(stdfmt);
+	x = (sizeof(stdfmt) / sizeof(stdfmt[0]));
 	for (i = 0; i < x && strcmp(fmt, stdfmt[i].name); i++)
 		;
 	if (i == x) {
