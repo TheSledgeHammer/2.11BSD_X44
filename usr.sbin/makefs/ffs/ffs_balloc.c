@@ -138,7 +138,7 @@ ffs_balloc_ufs1(struct inode *ip, off_t offset, int bufsize, struct makefs_buf *
 			 */
 
 			if (bpp != NULL) {
-				error = bread(ip->i_devvp, lbn, fs->fs_bsize, bpp);
+				error = bread((void *)ip->i_devvp, lbn, fs->fs_bsize, bpp);
 				if (error) {
 					brelse(*bpp);
 					return (error);
@@ -163,7 +163,7 @@ ffs_balloc_ufs1(struct inode *ip, off_t offset, int bufsize, struct makefs_buf *
 				 */
 
 				if (bpp != NULL) {
-					error = bread(ip->i_devvp, lbn, osize, bpp);
+					error = bread((void *)ip->i_devvp, lbn, osize, bpp);
 					if (error) {
 						brelse(*bpp);
 						return (error);
@@ -192,7 +192,7 @@ ffs_balloc_ufs1(struct inode *ip, off_t offset, int bufsize, struct makefs_buf *
 			if (error)
 				return (error);
 			if (bpp != NULL) {
-				bp = getblk(ip->i_devvp, lbn, nsize);
+				bp = getblk((void *)ip->i_devvp, lbn, nsize);
 				bp->b_blkno = fsbtodb(fs, newb);
 				clrbuf(bp);
 				*bpp = bp;
@@ -230,7 +230,7 @@ ffs_balloc_ufs1(struct inode *ip, off_t offset, int bufsize, struct makefs_buf *
 			return error;
 		nb = newb;
 		*allocblk++ = nb;
-		bp = getblk(ip->i_devvp, indirs[1].in_lbn, fs->fs_bsize);
+		bp = getblk((void *)ip->i_devvp, indirs[1].in_lbn, fs->fs_bsize);
 		bp->b_blkno = fsbtodb(fs, nb);
 		clrbuf(bp);
 		/*
@@ -248,7 +248,7 @@ ffs_balloc_ufs1(struct inode *ip, off_t offset, int bufsize, struct makefs_buf *
 	 */
 
 	for (i = 1;;) {
-		error = bread(ip->i_devvp, indirs[i].in_lbn, fs->fs_bsize, &bp);
+		error = bread((void *)ip->i_devvp, indirs[i].in_lbn, fs->fs_bsize, &bp);
 		if (error) {
 			brelse(bp);
 			return error;
@@ -271,7 +271,7 @@ ffs_balloc_ufs1(struct inode *ip, off_t offset, int bufsize, struct makefs_buf *
 		}
 		nb = newb;
 		*allocblk++ = nb;
-		nbp = getblk(ip->i_devvp, indirs[i].in_lbn, fs->fs_bsize);
+		nbp = getblk((void *)ip->i_devvp, indirs[i].in_lbn, fs->fs_bsize);
 		nbp->b_blkno = fsbtodb(fs, nb);
 		clrbuf(nbp);
 		/*
@@ -302,7 +302,7 @@ ffs_balloc_ufs1(struct inode *ip, off_t offset, int bufsize, struct makefs_buf *
 		nb = newb;
 		*allocblk++ = nb;
 		if (bpp != NULL) {
-			nbp = getblk(ip->i_devvp, lbn, fs->fs_bsize);
+			nbp = getblk((void *)ip->i_devvp, lbn, fs->fs_bsize);
 			nbp->b_blkno = fsbtodb(fs, nb);
 			clrbuf(nbp);
 			*bpp = nbp;
@@ -318,7 +318,7 @@ ffs_balloc_ufs1(struct inode *ip, off_t offset, int bufsize, struct makefs_buf *
 	}
 	brelse(bp);
 	if (bpp != NULL) {
-		error = bread(ip->i_devvp, lbn, (int)fs->fs_bsize, &nbp);
+		error = bread((void *)ip->i_devvp, lbn, (int)fs->fs_bsize, &nbp);
 		if (error) {
 			brelse(nbp);
 			return error;
