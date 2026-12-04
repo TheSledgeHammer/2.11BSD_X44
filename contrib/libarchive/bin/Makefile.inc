@@ -8,9 +8,14 @@ BINDIR=		/bin
 LDSTATIC?=	-static
 .endif
 
-DPADD=	${LIBARCHIVE_FE} ${LIBARCHIVE} ${LIBEXPAT} ${LIBBZ2} ${LIBLZMA} ${LIBZ} \
+DPADD=	${LIBARCHIVE_FE} ${LIBARCHIVE} ${LIBEXPAT} ${LIBBZ2}  ${LIBZ} \
 	${LIBCRYPTO} ${LIBPTHREAD}
-LDADD=	-L${LIBARCHIVE_FE_DIR} -larchive_fe -larchive -lexpat -lbz2 -llzma -lz \
+
+LDADD=	-L${LIBARCHIVE_FE_DIR} -larchive_fe -larchive -lexpat -lbz2 -lz \
 	-lcrypto -lpthread
 
 CPPFLAGS+=	-I${LIBARCHIVEDIR}/libarchive_fe
+
+/* XZ Not supported yet */
+# ${LIBLZMA} 
+# -llzma
