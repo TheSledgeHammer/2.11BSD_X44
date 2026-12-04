@@ -49,7 +49,10 @@ static char sccsid[] = "@(#)fstat.c	8.3 (Berkeley) 5/2/95";
 #include <sys/param.h>
 #include <sys/time.h>
 #include <sys/vnode.h>
+#include <sys/ucred.h>
+#define _KERNEL
 #include <sys/mount.h>
+#undef _KERNEL
 
 #define _KERNEL
 #include <ufs/ufs/quota.h>
