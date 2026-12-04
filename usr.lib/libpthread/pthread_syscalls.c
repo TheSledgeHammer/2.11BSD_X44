@@ -61,6 +61,9 @@ int	pthread__cancel_stub_binder;
 #include "pthread_int.h"
 #include "pthread_syscalls.h"
 
+/* syscall fsync_range stub */
+int _fsync_range(int, int, off_t, off_t);
+
 /* 
  * Some alias's may need to change from strong to weak.
  * Noteably the ones blanked out. 
@@ -77,7 +80,7 @@ __strong_alias(_connect, pthread_sys_connect)
 __strong_alias(__exeve, pthread_sys_execve)
 __strong_alias(_fcntl, pthread_sys_fcntl)
 __strong_alias(_fsync, pthread_sys_fsync)
-__strong_alias(_getitimer, pthread_sys_timer_getitimer)
+
 __strong_alias(_futex, pthread_sys_futex)
 #ifdef USE_KSEM
 __strong_alias(_ksem_close, pthread_sys_ksem_close)
@@ -101,11 +104,12 @@ __strong_alias(_pwrite, pthread_sys_pwrite)
 __strong_alias(_read, pthread_sys_read)
 __strong_alias(_readv, pthread_sys_readv)
 __strong_alias(_select, pthread_sys_select)
-__strong_alias(_setitimer, pthread_sys_timer_setitimer)
 __strong_alias(_sigaction, pthread_sys_sigaction)
 __strong_alias(_sigsuspend, pthread_sys_sigsuspend)
 __strong_alias(_sigprocmask, pthread_sys_sigprocmask)
 __strong_alias(_sigtimedwait, pthread_sys_sigtimedwait)
+__strong_alias(_getitimer, pthread_sys_timer_gettime)
+__strong_alias(_setitimer, pthread_sys_timer_settime)
 __strong_alias(_wait4, pthread_sys_wait4)
 __strong_alias(_write, pthread_sys_write)
 __strong_alias(_writev, pthread_sys_writev)
@@ -223,6 +227,15 @@ pthread_sys_fsync(int d)
 }
 
 int
+_fsync_range(int fd, int flags, off_t start, off_t length)
+{
+    int retval;
+
+    retval = ENOSYS;
+    return (retval); 
+}
+
+int
 pthread_sys_fsync_range(int d, int f, off_t s, off_t e)
 {
 	int retval;
@@ -230,7 +243,7 @@ pthread_sys_fsync_range(int d, int f, off_t s, off_t e)
 
 	self = pthread__self();
 	TESTCANCEL(self);
-	retval = ENOSYS;
+	retval = _fsync_range(d, f, s, e);
 	TESTCANCEL(self);
 
 	return (retval);
