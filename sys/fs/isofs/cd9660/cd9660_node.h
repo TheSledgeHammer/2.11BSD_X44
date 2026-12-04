@@ -41,6 +41,8 @@
 #ifndef _ISOFS_CD9660_CD9660_NODE_H_
 #define _ISOFS_CD9660_CD9660_NODE_H_
 
+#include <sys/lockf.h>
+
 /*
  * Theoretically, directories can be more than 2Gb in length,
  * however, in practice this seems unlikely. So, we define
