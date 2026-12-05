@@ -40,6 +40,7 @@
 #ifndef	_SYS_LOCK_H_
 #define	_SYS_LOCK_H_
 
+#include <machine/types.h>
 #include <machine/param.h>
 #include <machine/lock_machdep.h>
 
