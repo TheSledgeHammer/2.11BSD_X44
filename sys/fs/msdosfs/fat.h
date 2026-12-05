@@ -96,10 +96,13 @@
 #define	DE_CLEAR	1	/* Zero out the blocks allocated */
 
 int pcbmap(struct denode *, u_long, daddr_t *, u_long *, int *);
-#ifdef _KERNEL
+#ifndef MAKEFS
 int clusterfree(struct msdosfsmount *, u_long, u_long *);
 int clusteralloc(struct msdosfsmount *, u_long, u_long, u_long *, u_long *);
-#endif /* _KERNEL */
+#else /* MAKEFS */
+void clusterfree(struct msdosfsmount *, u_long);
+int clusteralloc(struct msdosfsmount *, u_long, u_long, u_long, u_long *, u_long *);
+#endif /* MAKEFS */
 int extendfile(struct denode *, u_long, struct buf **, u_long *, int);
 int fatentry(int, struct msdosfsmount *, u_long, u_long *, u_long);
 void fc_purge(struct denode *, u_int);
@@ -108,10 +111,5 @@ void fc_lookup(struct denode *, u_long, u_long *, u_long *);
 #endif /* MAKEFS */
 int fillinusemap(struct msdosfsmount *);
 int freeclusterchain(struct msdosfsmount *, u_long);
-
-#ifdef MAKEFS
-void clusterfree(struct msdosfsmount *, u_long);
-int clusteralloc(struct msdosfsmount *, u_long, u_long, u_long, u_long *, u_long *);
-#endif /* MAKEFS */
 #endif	/* _KERNEL || MAKEFS */
 #endif	/* !_FS_MSDOSFS_FAT_H_ */
