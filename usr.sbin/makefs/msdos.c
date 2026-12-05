@@ -55,10 +55,10 @@ __FBSDID("$FreeBSD$");
 #include <dirent.h>
 #include <util.h>
 
-#include <fs/msdosfs/bpb.h>
+#include <bpb.h>
 #include "msdos/direntry.h"
 #include "msdos/denode.h"
-#include <fs/msdosfs/msdosfsmount.h>
+#include <msdosfsmount.h>
 #include <mkfs_msdos.h>
 
 #undef clrbuf
