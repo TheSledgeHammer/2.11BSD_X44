@@ -307,9 +307,11 @@ struct ucred;
 int createde(struct denode *, struct denode *, struct denode **, struct componentname *);
 int deextend(struct denode *, u_long, struct ucred *);
 int deget(struct msdosfsmount *, u_long, u_long, struct denode **);
-#ifdef _KERNEL
+#ifndef MAKEFS
 int detrunc(struct denode *, u_long, int, struct ucred *, struct proc *);
-#endif /* _KERNEL */
+#else /* MAKEFS */
+int detrunc(struct denode *, u_long, int, struct ucred *);
+#endif /* MAKEFS */
 int deupdat(struct denode *, int);
 int doscheckpath(struct denode *, struct denode *);
 int dosdirempty(struct denode *);
@@ -320,8 +322,5 @@ int removede(struct denode *, struct denode *);
 int uniqdosname(struct denode *, struct componentname *, u_char *);
 int findwin95(struct denode *);
 
-#ifdef MAKEFS
-int detrunc(struct denode *, u_long, int, struct ucred *);
-#endif /* MAKEFS */
 #endif	/* _KERNEL || MAKEFS  */
 #endif	/* !_MSDOSFS_DENODE_H_ */
