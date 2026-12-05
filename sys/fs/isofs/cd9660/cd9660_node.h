@@ -41,6 +41,7 @@
 #ifndef _ISOFS_CD9660_CD9660_NODE_H_
 #define _ISOFS_CD9660_CD9660_NODE_H_
 
+#include <sys/lock.h>
 #include <sys/lockf.h>
 
 /*
