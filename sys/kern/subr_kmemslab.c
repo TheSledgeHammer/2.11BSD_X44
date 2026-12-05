@@ -465,7 +465,6 @@ slab_destroy(cache, slab, size, index, mtype)
 	int mtype;
 {
 	slab_remove(cache, slab, size, index, mtype);
-	slab = NULL;
 	cache->ksc_slab = *slab;
 }
 
