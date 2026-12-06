@@ -24,5 +24,8 @@ LDADD+=		-larchive
 DPADD+=		${LIBZ} ${LIBBZ2}
 LDADD+=		-lz -lbz2
 
-DPADD+=		${LIBLZMA} ${LIBPTHREAD}
-LDADD+=		-llzma -lpthread
+DPADD+=		${LIBPTHREAD}
+LDADD+=		-lpthread
+
+#DPADD+=		${LIBLZMA}
+#LDADD+=		-llzma
