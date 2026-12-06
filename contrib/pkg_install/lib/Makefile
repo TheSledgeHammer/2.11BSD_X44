@@ -4,11 +4,17 @@
 LIBISPRIVATE=	yes
 
 LIB=		install
-SRCS=		automatic.c conflicts.c dewey.c \
-		fexec.c file.c global.c gpgsig.c iterate.c license.c lpkg.c \
+SRCS=	automatic.c conflicts.c dewey.c \
+		fexec.c file.c global.c iterate.c license.c lpkg.c \
 		opattern.c parse-config.c pkcs7.c pkg_signature.c \
 		pkgdb.c pkg_io.c plist.c remove.c \
 		str.c version.c var.c vulnerabilities-file.c xwrapper.c
+
+.if defined(HAVE_NETPGP)
+SRCS+= gpgsig.c
+.else
+SRCS+= compat_gpgsig.c
+.endif
 MAN=		pkg_install.conf.5 pkg_summary.5
 
 version.o: version.h version.c
