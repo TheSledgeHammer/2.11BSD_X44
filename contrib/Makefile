@@ -2,7 +2,7 @@
 
 
 # Programs Disabled:
-# - bc, libarchive, ntp and pkg_install
+# - bc and ntp
 # Above are due to current lack of 
 # support in OS or compatability issues.
 
@@ -12,7 +12,7 @@ SUBDIR= byacc expat fetch file flex gnu libarchive \
 		libevent less liblzf lua mdocml nawk sqlite
 
 #SUBDIR+= bc ntp
-#SUBDIR+= pkg_install
+SUBDIR+= pkg_install
 
 .if (${MKLDAP} != "no")
 SUBDIR+= openldap
