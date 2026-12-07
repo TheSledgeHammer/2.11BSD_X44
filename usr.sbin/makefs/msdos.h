@@ -33,7 +33,7 @@
 #ifndef _MAKEFS_MSDOS_H
 #define _MAKEFS_MSDOS_H
 
-#define NOCRED NULL
+//#define NOCRED NULL
 
 #define MSDOSFS_DPRINTF(args) do {	\
 	if (debug & DEBUG_MSDOSFS)		\
