@@ -39,18 +39,22 @@
  */
 
 #ifndef lint
+#if 0
 static char copyright[] =
 "@(#) Copyright (c) 1992, 1993, 1994\n\
         The Regents of the University of California.  All rights reserved.\n";
+#endif
 #endif /* not lint */
 
 #ifndef lint
+#if 0
 static char sccsid[] = "@(#)mount_cd9660.c	8.7 (Berkeley) 5/1/95";
+#endif
 #endif /* not lint */
 
 #include <sys/param.h>
 #include <sys/mount.h>
-#include <sys/../isofs/cd9660/cd9660_mount.h>
+#include <fs/isofs/cd9660/cd9660_mount.h>
 
 #include <err.h>
 #include <stdlib.h>
