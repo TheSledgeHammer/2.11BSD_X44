@@ -95,6 +95,10 @@ __RCSID("$NetBSD: ffs.c,v 1.74 2023/01/07 19:41:30 chs Exp $");
 #include "makefs.h"
 #include "ffs.h"
 
+#if HAVE_STRUCT_STATVFS_F_IOSIZE && HAVE_FSTATVFS
+#include <sys/statvfs.h>
+#endif
+
 #if HAVE_NBTOOL_CONFIG_H
 #undef	DT_UNKNOWN
 #undef	DT_FIFO
@@ -1170,7 +1174,9 @@ ffs_write_inode(union dinode *dp, uint32_t ino, const fsinfo_t *fsopts)
 			dp1[ino_to_fsbo(fs, ino)] = dp->ffs1_din;
 		else
 			dp2[ino_to_fsbo(fs, ino)] = dp->ffs2_din;
-	//}
+#ifdef notyet
+	}
+#endif
 	ffs_wtfs(d, fs->fs_bsize, buf, fsopts);
 	free(buf);
 }

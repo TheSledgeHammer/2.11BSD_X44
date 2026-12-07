@@ -54,8 +54,8 @@
 #include <sys/endian.h>
 
 #include "makefs.h"
-#include "iso.h"
-#include "iso_rrip.h"
+#include <iso.h>
+#include <iso_rrip.h>
 #include "cd9660/cd9660_eltorito.h"
 
 #ifdef DEBUG

@@ -97,8 +97,6 @@
 
 #if HAVE_NBTOOL_CONFIG_H
 #include "nbtool_config.h"
-#else
-#include <sys/mount.h>
 #endif
 
 #include <sys/cdefs.h>
@@ -106,10 +104,15 @@
 __RCSID("$NetBSD: cd9660.c,v 1.58 2021/12/21 21:28:31 andvar Exp $");
 #endif  /* !__lint */
 
-#include <string.h>
-#include <ctype.h>
 #include <sys/param.h>
 #include <sys/queue.h>
+
+#if !HAVE_NBTOOL_CONFIG_H
+#include <sys/mount.h>
+#endif
+
+#include <ctype.h>
+#include <string.h>
 #include <util.h>
 
 #include "makefs.h"
