@@ -90,7 +90,7 @@ int ppnthreadmax;
 
 int thread_stacklimit(struct thread *);
 void thread_usave(struct thread *);
-void thread_urestore(struct proc *, struct thread *);
+void thread_urestore(struct thread *);
 struct uthread *uthread_alloc(struct thread *);
 void uthread_free(struct thread *, struct uthread *);
 struct thread *uthread_overseer(struct uthread *);
