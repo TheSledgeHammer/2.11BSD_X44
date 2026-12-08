@@ -297,7 +297,7 @@ ufs211_mountfs(devvp, mp, p)
 
 	bp = NULL;
 	ump = NULL;
-	if ((error = ffs_check_magic(devvp, cred))) {
+	if ((error = ffs_check_magic(devvp, cred)) != 0) {
 		goto out;
 	}
 	if ((error = bread(devvp, (daddr_t)(UFS211_SBLOCK / size), UFS211_SBSIZE, cred, &bp))) {
