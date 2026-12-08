@@ -1,6 +1,6 @@
 /*
  * The 3-Clause BSD License:
- * Copyright (c) 2020 Martin Kelly
+ * Copyright (c) 2020, 2026 Martin Kelly
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -44,206 +44,139 @@ static long advvm_volume_fixed_extent[EXTENT_FIXED_STORAGE_SIZE(32)/sizeof(long)
 
 struct advdomain_list 	domain_list[MAXDOMAIN];
 
-static void			advvm_volume_alloc_storage(advvm_volume_t *, uint64_t, uint64_t, uint64_t, caddr_t, int);
+static void advvm_volume_alloc_storage(advvm_volume_t *, uint64_t, uint64_t, caddr_t, uint64_t, int);
 
 void
-advvm_volume_init(advol, name, id)
-	advvm_volume_t *advol;
-	char *name;
-	uint32_t id;
+advvm_volume_init(advvm_volume_t *advol, const char *name, uint32_t id)
 {
-	advol->vol_name = advvm_strcat(name, "_volume");
+	snprintf(advol->vol_name, sizeof(advol->vol_name), "%s_volume", name);
 	advol->vol_id = id;
 	advol->vol_domain = NULL;
+	advol->vol_extent = NULL;
+	advol->vol_storage = NULL;
 	advol->vol_flags = 0;
 	advol->vol_domain_allocated = 0;
 	advol->vol_domain_used = 0;
 }
 
 void
-advvm_volume_set_domain(adom, advol)
-	advvm_domain_t *adom;
-	advvm_volume_t *advol;
+advvm_volume_set_domain(advvm_domain_t *adom, advvm_volume_t *advol)
 {
 	advol->vol_domain = adom;
-	advol->vol_domain_name = adom->dom_name;
-	advol->vol_domain_id = adom->dom_id;
 }
-
-#ifdef notyet
-void
-advvm_volume_set_label(label, sysname, name, creation, update, dsize)
-	struct advvm_label 	*label;
-	char 				*sysname, *name;
-	struct timeval 		creation, update;
-	off_t 				dsize;
-{
-	if (label == NULL) {
-		advvm_malloc((struct advvm_label*) label, sizeof(struct advvm_label*), M_WAITOK);
-	}
-	label->alb_sysname = sysname;
-	label->alb_name = name;
-	label->alb_creation_date = creation;
-	label->alb_last_update = update;
-	label->alb_drive_size = dsize;
-}
-
-struct advvm_block *
-advvm_volume_create_block(storage, start, end, size, addr, flags)
-	advvm_storage_t *storage;
-	uint64_t 			start, end;
-	uint32_t 			size;
-	caddr_t 			addr;
-	int 				flags;
-{
-	struct advvm_block 	*block;
-
-	advvm_malloc((struct advvm_block*) block, sizeof(struct advvm_block*), M_WAITOK);
-	block->ablk_start = start;
-	block->ablk_end = end;
-	block->ablk_size = size;
-	block->ablk_addr = addr;
-	block->ablk_flags = flags;
-	advvm_storage_create(storage, start, end, size, addr, flags);
-	return (block);
-}
-#endif
 
 void
-advvm_volume_create(adom, advol, start, end, storetype)
-	advvm_domain_t *adom;
-	advvm_volume_t 	*advol;
-	uint64_t 		start, end;
-	int 			storetype;
+advvm_volume_create(advvm_domain_t *adom, advvm_volume_t *advol,
+    uint64_t start, uint64_t end, int storetype)
 {
 	advvm_volume_set_domain(adom, advol);
 	advvm_volume_init_storage(advol, start, end, storetype);
 }
 
 advvm_volume_t *
-advvm_volume_find(adom, name, id)
-	advvm_domain_t 	*adom;
-	char 			*name;
-	uint32_t 		id;
+advvm_volume_find(advvm_domain_t *adom, const char *name, uint32_t id)
 {
-	struct advdomain_list 	*bucket;
-	advvm_volume_t 		*advol;
-	
-	bucket = &domain_list[advvm_hash(adom)];
-	TAILQ_FOREACH(advol, bucket, vol_entries) {
-		if (advol->vol_domain == adom) {
-			if (advol->vol_name == name && advol->vol_id == id) {
-				return (advol);
-			}
+	advvm_volume_t *advol;
+
+	if (adom == NULL) {
+		return (NULL);
+	}
+	TAILQ_FOREACH(advol, &adom->dom_volumes, vol_entries) {
+		if (advol->vol_id == id && strcmp(advol->vol_name, name) == 0) {
+			return (advol);
 		}
 	}
 	return (NULL);
 }
 
 void
-advvm_volume_insert(adom, advol)
-	advvm_domain_t *adom;
-	advvm_volume_t 	*advol;
+advvm_volume_insert(advvm_domain_t *adom, advvm_volume_t *advol)
 {
-	struct advdomain_list 	*bucket;
-	
 	if (adom == NULL || advol == NULL) {
 		return;
 	}
-	
-	bucket = &domain_list[advvm_hash(adom)];
-
-	TAILQ_INSERT_HEAD(bucket, advol, vol_entries);
+	advvm_volume_set_domain(adom, advol);
+	TAILQ_INSERT_HEAD(&adom->dom_volumes, advol, vol_entries);
 	advol->vol_domain_used++;
 }
 
 void
-advvm_volume_remove(adom, name, id)
-	advvm_domain_t *adom;
-	char 		*name;
-	uint32_t 	id;
+advvm_volume_remove(advvm_domain_t *adom, const char *name, uint32_t id)
 {
-	struct advdomain_list 	*bucket;
-	advvm_volume_t 			*advol;
-	
-	bucket = &domain_list[advvm_hash(adom)];
-	TAILQ_FOREACH(advol, bucket, vol_entries) {
-		if (advol->vol_domain == adom) {
-			if (advol->vol_name == name && advol->vol_id == id) {
-				TAILQ_REMOVE(bucket, advol, vol_entries);
-				advol->vol_domain_used--;
-			}
+	advvm_volume_t *advol, *next;
+
+	if (adom == NULL) {
+		return;
+	}
+	for (advol = TAILQ_FIRST(&adom->dom_volumes); advol != NULL; advol = next) {
+		next = TAILQ_NEXT(advol, vol_entries);
+		if (advol->vol_id == id && strcmp(advol->vol_name, name) == 0) {
+			TAILQ_REMOVE(&adom->dom_volumes, advol, vol_entries);
+			advol->vol_domain_used--;
 		}
 	}
 }
 
-/* destroy and free an AdvVM domain */
 void
-advvm_volume_destroy(advol)
-	advvm_volume_t *advol;
+advvm_volume_destroy(advvm_volume_t *advol)
 {
-	if(advol->vol_storage) {
-		advvm_extent_destroy(advol->vol_storage);
+	if (advol == NULL) {
+		return;
 	}
-	advvm_free((advvm_volume_t *)advol);
+	if (advol->vol_extent != NULL) {
+		advvm_extent_destroy(advol->vol_extent);
+	}
+	advvm_free(advol);
 }
 
 /*
  * Volume Storage Allocator
  */
 void
-advvm_volume_init_storage(advol, start, end, storetype)
-	advvm_volume_t 		*advol;
-	uint64_t 			start, end;
-	int 				storetype;
+advvm_volume_init_storage(advvm_volume_t *advol, uint64_t start, uint64_t end, int storetype)
 {
 	switch (storetype) {
 	case ADVOL_FIXED_STORAGE:
-		advvm_volume_alloc_storage(advol, start, end,  advvm_volume_fixed_extent, sizeof(advvm_volume_fixed_extent), (EX_WAITOK | EX_NOCOALESCE));
+		advvm_volume_alloc_storage(advol, start, end,
+		    (caddr_t)advvm_volume_fixed_extent,
+		    sizeof(advvm_volume_fixed_extent),
+		    (EX_WAITOK | EX_NOCOALESCE));
 		break;
 	case ADVOL_DYNAMIC_STORAGE:
-		advvm_volume_alloc_storage(advol, start, end, NULL, 0, (EX_WAITOK | EX_MALLOCOK));
+		advvm_volume_alloc_storage(advol, start, end, NULL, 0,
+		    (EX_WAITOK | EX_MALLOCOK));
 		break;
 	}
 }
 
 static void
-advvm_volume_alloc_storage(advol, start, end, storage, storagesize, flags)
-	advvm_volume_t 		*advol;
-	uint64_t 			start, end, storagesize;
-	caddr_t 			storage;
-	int 				flags;
+advvm_volume_alloc_storage(advvm_volume_t *advol, uint64_t start, uint64_t end,
+    caddr_t storage, uint64_t storagesize, int flags)
 {
 	advvm_storage_t *volstore;
 
-	volstore = advvm_extent_create(advol->vol_name, start, end, storage, storagesize, flags);
+	volstore = advvm_extent_create(advol->vol_name, (u_long)start, (u_long)end,
+	    storage, (size_t)storagesize, flags);
 	if (volstore != NULL) {
 		advol->vol_extent = volstore;
-		advol->vol_start = start;
-		advol->vol_end = end;
-		advol->vol_size = (end - start);
+		advol->vol_start = (u_long)start;
+		advol->vol_end = (u_long)end;
+		advol->vol_size = (u_long)(end - start);
 		advol->vol_storage = storage;
-		advol->vol_storagesize = storagesize;
-	} else {
-		advvm_extent_destroy(volstore);
+		advol->vol_storagesize = (u_long)storagesize;
 	}
 }
 
 int
-advvm_volume_allocate_region(advol, start, size, flags)
-	advvm_volume_t 		*advol;
-	uint64_t 			start, size;
-	int 				flags;
+advvm_volume_allocate_region(advvm_volume_t *advol, uint64_t start, uint64_t size, int flags)
 {
 	int error;
-	if (size <= advol->vol_size) {
-		error = advvm_extent_allocate_region(advol->vol_extent, start, size, flags);
-	} else {
+
+	if (size > advol->vol_size) {
 		size = advol->vol_size;
-		error = advvm_extent_allocate_region(advol->vol_extent, start, size, flags);
 	}
+	error = advvm_extent_allocate_region(advol->vol_extent, (u_long)start, (u_long)size, flags);
 	if (error != 0) {
-		error = advvm_extent_free(advol->vol_extent, start, size, flags);
 		return (error);
 	}
 	advvm_volume_insert(advol->vol_domain, advol);
@@ -251,26 +184,13 @@ advvm_volume_allocate_region(advol, start, size, flags)
 }
 
 int
-advvm_volume_allocate_subregion(advol, substart, subend, size, alignment, boundary, flags)
-	advvm_volume_t 		*advol;
-	uint64_t 			substart, subend, size, alignment, boundary;
-	int 				flags;
+advvm_volume_allocate_subregion(advvm_volume_t *advol, uint64_t substart, uint64_t subend,
+    uint64_t size, uint64_t alignment, uint64_t boundary, int flags)
 {
-	int error;
-
-	if ((substart == advol->vol_start) && (subend == advol->vol_end)) {
-		if (size <= advol->vol_size) {
-			error = advvm_extent_allocate_subregion(advol->vol_extent, substart, subend, size, alignment, boundary, flags);
-		} else {
-			size = advol->vol_size;
-			error = advvm_extent_allocate_subregion(advol->vol_extent, substart, subend, size, alignment, boundary, flags);
-		}
-	} else {
-		error = advvm_extent_allocate_subregion(advol->vol_extent, substart, subend, size, alignment, boundary, flags);
+	if (size > advol->vol_size) {
+		size = advol->vol_size;
 	}
-	if (error != 0) {
-		error = advvm_extent_free(advol->vol_extent, start, size, flags);
-		return (error);
-	}
-	return (0);
+	return (advvm_extent_allocate_subregion(advol->vol_extent,
+	    (u_long)substart, (u_long)subend, (u_long)size,
+	    (u_long)alignment, (u_long)boundary, flags));
 }

@@ -210,10 +210,10 @@ getstr(void)
 static inline void
 putc(int c)
 {
-    v86.addr = 0x10;
-    v86.eax = 0xe00 | (c & 0xff);
-    v86.ebx = 0x7;
-    v86int();
+	v86.addr = 0x10;
+	v86.eax = 0xe00 | (c & 0xff);
+	v86.ebx = 0x7;
+	v86int();
 }
 
 static void
@@ -254,7 +254,7 @@ main(void)
 	ino_t ino;
 
 	kname = NULL;
-	boot2_dmadat = (void *)(roundup2(__base + (int32_t) & _end, 0x10000)
+	boot2_dmadat = (void *)(roundup2(__base + (int32_t)&_end, 0x10000)
 			- __base);
 	v86.ctl = V86_FLAGS;
 	v86.efl = PSL_RESERVED_DEFAULT | PSL_I;
@@ -443,21 +443,22 @@ load(void)
 	}
 	load_aout(&hdr.ex, &addr, ino, kname, fmt, &bootinfo);
 	load_elf(&hdr.eh, &addr, ino, kname, fmt, &bootinfo);
-	__exec((caddr_t)addr, RB_BOOTINFO | (opts & RBX_MASK), dskmakebootdev(), 0,
+	__exec((caddr_t) addr, RB_BOOTINFO | (opts & RBX_MASK), dskmakebootdev(), 0,
 			0, 0, VTOP(&bootinfo));
 }
 
 static int
 dev2bios(const char *devname, int unit, int *biosdev)
 {
-    if ((strcmp(devname, dev_nm[0]) == 0) || (strcmp(devname, dev_nm[1]) == 0)) {
-        *biosdev = (DRV_HARD + unit);
-    } else if (strcmp(devname, dev_nm[2]) == 0) {
-        *biosdev = (DRV_FLOPPY + unit);
-    } else {
-        return (ENXIO);
-    }
-    return (0);
+	if ((strcmp(devname, dev_nm[0]) == 0)
+			|| (strcmp(devname, dev_nm[1]) == 0)) {
+		*biosdev = (DRV_HARD + unit);
+	} else if (strcmp(devname, dev_nm[2]) == 0) {
+		*biosdev = (DRV_FLOPPY + unit);
+	} else {
+		return (ENXIO);
+	}
+	return (0);
 }
 
 static int
@@ -466,15 +467,15 @@ bios2dev(int *major, int type, int unit)
 	const char *devname;
 	int error, biosdev;
 
-    devname = dev_nm[type];
-    *major = -1;
-    error = dev2bios(devname, unit, &biosdev);
-    if (error != 0) {
-    	printf("Invalid %s\n", devname);
-    	return (error);
-    }
-    *major = biosdev;
-    return (0);
+	devname = dev_nm[type];
+	*major = -1;
+	error = dev2bios(devname, unit, &biosdev);
+	if (error != 0) {
+		printf("Invalid %s\n", devname);
+		return (error);
+	}
+	*major = biosdev;
+	return (0);
 }
 
 static int
@@ -654,7 +655,7 @@ printf(const char *fmt,...)
 				putchar(va_arg(ap, int));
 				continue;
 			case 's':
-				for (s = va_arg(ap, char*); *s; s++)
+				for (s = va_arg(ap, char *); *s; s++)
 					putchar(*s);
 				continue;
 			case 'u':

@@ -27,7 +27,7 @@
 #define	UFS211_SUPERB		    ((daddr_t)1)	    	/* block number of the super block */
 #define	UFS211_ROOTINO		    ((ino_t)2)	    		/* i number of all roots */
 #define	UFS211_LOSTFOUNDINO	    (UFS211_ROOTINO + 1)
-#define	UFS211_WINO		    ((ino_t)1)
+#define	UFS211_WINO		    	((ino_t)1)
 
 #define	UFS211_NICINOD		    100						/* number of superblock inodes */
 #define	UFS211_NICFREE		    50						/* number of superblock free blocks */
@@ -59,8 +59,7 @@ struct ufs211_fs {
 	ino_t			fs_lasti;				/* start place for circular search */
 	ino_t			fs_nbehind;				/* est # free inodes before s_lasti */
 	u_short			fs_flags;				/* mount time flags */
-	int	 			fs_magic;				/* magic number */
-
+	//int	 			fs_magic;				/* magic number */
 	//fs_bsize;
 	//fs_dsize;
 	/* actually longer */
@@ -70,14 +69,6 @@ struct ufs211_fblk {
 	short			df_nfree;				/* number of addresses in df_free */
 	daddr_t			df_free[UFS211_NICFREE];/* free block list */
 };
-
-/*
- * Same FS Magic Number:
- * UFS1 = 32-Bit; UFS211 = 16-Bit
- * Needs clarification. Would this be an issue,
- * If ever mounted at the same time?
- */
-#define FS_UFS211_MAGIC 0x011954  			/* alternative 0x90335 */
 
 /*
  * Turn file system block numbers into disk block addresses.

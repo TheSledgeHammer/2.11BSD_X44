@@ -1,6 +1,6 @@
 /*
  * The 3-Clause BSD License:
- * Copyright (c) 2020 Martin Kelly
+ * Copyright (c) 2020, 2026 Martin Kelly
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -40,6 +40,93 @@
 #include <devel/advvm/advvm_fileset.h>
 
 struct advdomain_list 	domain_list[MAXDOMAIN];
+
+void
+advvm_fileset_init(advvm_fileset_t *adfst, const char *name, uint32_t id)
+{
+	snprintf(adfst->fst_name, sizeof(adfst->fst_name), "%s_fileset", name);
+	adfst->fst_id = id;
+	adfst->fst_flags = 0;
+	adfst->fst_domain = NULL;
+	adfst->fst_tagdir_bf = NULL;
+	adfst->fst_rootdir_bf = NULL;
+	adfst->fst_storage = NULL;
+	ADVVM_MCELL_CLEAR(adfst->fst_prim_mc);
+}
+
+void
+advvm_fileset_set_domain(advvm_domain_t *adom, advvm_fileset_t *adfst)
+{
+	adfst->fst_domain = adom;
+}
+
+void
+advvm_fileset_create(advvm_domain_t *adom, advvm_fileset_t *adfst)
+{
+	advvm_fileset_set_domain(adom, adfst);
+	if (adom->dom_end > adom->dom_start) {
+		adfst->fst_storage = advvm_extent_create(adfst->fst_name,
+		    adom->dom_start, adom->dom_end, NULL, 0,
+		    (EX_WAITOK | EX_MALLOCOK));
+	}
+}
+
+advvm_fileset_t *
+advvm_fileset_find(advvm_domain_t *adom, const char *name, uint32_t id)
+{
+	advvm_fileset_t *adfst;
+
+	if (adom == NULL) {
+		return (NULL);
+	}
+	TAILQ_FOREACH(adfst, &adom->dom_filesets, fst_entries) {
+		if (adfst->fst_id == id && strcmp(adfst->fst_name, name) == 0) {
+			return (adfst);
+		}
+	}
+	return (NULL);
+}
+
+void
+advvm_fileset_insert(advvm_domain_t *adom, advvm_fileset_t *adfst)
+{
+	if (adom == NULL || adfst == NULL) {
+		return;
+	}
+	advvm_fileset_create(adom, adfst);
+	TAILQ_INSERT_HEAD(&adom->dom_filesets, adfst, fst_entries);
+}
+
+void
+advvm_fileset_remove(advvm_domain_t *adom, const char *name, uint32_t id)
+{
+	advvm_fileset_t *adfst, *next;
+
+	if (adom == NULL) {
+		return;
+	}
+	for (adfst = TAILQ_FIRST(&adom->dom_filesets); adfst != NULL; adfst = next) {
+		next = TAILQ_NEXT(adfst, fst_entries);
+		if (adfst->fst_id == id && strcmp(adfst->fst_name, name) == 0) {
+			TAILQ_REMOVE(&adom->dom_filesets, adfst, fst_entries);
+			advvm_fileset_destroy(adfst);
+			return;
+		}
+	}
+}
+
+/* destroy and free an AdvVM fileset */
+void
+advvm_fileset_destroy(advvm_fileset_t *adfst)
+{
+	if (adfst == NULL) {
+		return;
+	}
+	if (adfst->fst_storage != NULL) {
+		advvm_extent_destroy(adfst->fst_storage);
+	}
+	advvm_free(adfst);
+}
 
 void
 advvm_fileset_init(adfst, name, id)

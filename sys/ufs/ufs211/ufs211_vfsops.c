@@ -53,6 +53,9 @@
 #include <ufs/ufs211/ufs211_mount.h>
 #include <miscfs/specfs/specdev.h>
 
+#define UFS211_ONLY
+#include <ufs/ffs/ffs_extern.h> /* required for ffs_check_magic */
+
 struct vfsops ufs211_vfsops = {
 		.vfs_mount = ufs211_mount,
 		.vfs_start = ufs211_start,
@@ -238,6 +241,19 @@ mount_updname(mp, fsmnt, on, from, lenon, lenfrom)
 	bcopy(from, xmp->xm_mntfrom, lenfrom);
 }
 
+static int
+ufs211_validate(fs)
+	struct ufs211_fs *fs;
+{
+	if ((fs->fs_isize > 2)
+			&& (fs->fs_isize < fs->fs_fsize)
+			&& (fs->fs_nfree <= 100)
+			&& (fs->fs_ninode <= 100)) {
+		return (0);
+	}
+	return (EINVAL);
+}
+
 /*
  * Common code for mount and mountroot
  */
@@ -281,16 +297,18 @@ ufs211_mountfs(devvp, mp, p)
 
 	bp = NULL;
 	ump = NULL;
+	if ((error = ffs_check_magic(devvp, cred))) {
+		goto out;
+	}
 	if ((error = bread(devvp, (daddr_t)(UFS211_SBLOCK / size), UFS211_SBSIZE, cred, &bp))) {
 		goto out;
 	}
-	fs = (struct ufs211_fs *) bp->b_data;
-	if (fs->fs_magic != FS_UFS211_MAGIC ) {
-		error = EINVAL; /* XXX needs translation */
+	fs = (struct ufs211_fs *)bp->b_data;
+	if ((error = ufs211_validate(fs)) != 0) {
 		goto out;
 	}
 	ump = malloc(sizeof(*ump), M_UFS211, M_WAITOK);
-	bzero((caddr_t) ump, sizeof(*ump));
+	bzero((caddr_t)ump, sizeof(*ump));
 	ump->m_filsys = malloc(sizeof(struct ufs211_fs), M_UFS211, M_WAITOK);
 	bcopy(bp->b_data, ump->m_filsys, sizeof(struct ufs211_fs));
 	brelse(bp);
@@ -501,9 +519,6 @@ ufs211_statfs(mp, sbp, p)
 
 	ump = VFSTOUFS211(mp);
 	fs = ump->m_filsys;
-	if (fs->fs_magic != FS_UFS211_MAGIC) {
-		panic("ufs211_statfs");
-	}
 	ufs211_mapin(fbp);
 	fbp = (struct ufs211_fblk *)bp;
 	sbp->f_bsize = fs->fs_fsize;
@@ -692,12 +707,8 @@ ufs211_vget(mp, ino, vpp)
 	 */
 	ip->i_devvp = ump->m_devvp;
 	VREF(ip->i_devvp);
-
-	if (fs->fs_magic == FS_UFS211_MAGIC) {
-		ip->i_uid = ip->i_din->di_uid;
-		ip->i_gid = ip->i_din->di_gid;
-		//ip->i_din  = *((struct ufs211_dinode *)bp->b_data + itod(ino));
-	}
+	ip->i_uid = ip->i_din->di_uid;
+	ip->i_gid = ip->i_din->di_gid;
 	*vpp = vp;
 	return (0);
 }

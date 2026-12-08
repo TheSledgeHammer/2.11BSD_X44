@@ -1,6 +1,6 @@
 /*
  * The 3-Clause BSD License:
- * Copyright (c) 2020 Martin Kelly
+ * Copyright (c) 2020, 2026 Martin Kelly
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without

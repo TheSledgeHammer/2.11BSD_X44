@@ -1,6 +1,6 @@
 /*
  * The 3-Clause BSD License:
- * Copyright (c) 2020 Martin Kelly
+ * Copyright (c) 2020, 2026 Martin Kelly
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -52,102 +52,95 @@
 #include <devel/advvm/advvm_vdisk.h>
 
 void
-advvm_vdisk_init(advdsk)
-	advvm_vdisk_t	*advdsk;
+advvm_vdisk_init(advvm_vdisk_t *advdsk)
 {
 	advdsk->avd_domain = NULL;
 	advdsk->avd_vp = NULL;
-	advdsk->avd_magic = 0;
+	advdsk->avd_magic = ADVVM_MAGIC;
 	advdsk->avd_vdindex = 0;
 	advdsk->avd_vdsize = 0;
-	advdsk->avd_vdsector = 0;
+	advdsk->avd_vdsector = DEV_BSIZE;
 	advdsk->avd_vdcluster = 0;
 	advdsk->avd_numcluster = 0;
+	advdsk->avd_extent = NULL;
+	advdsk->avd_bmt_bf = NULL;
+	advdsk->avd_sbm_bf = NULL;
 
-	LIST_INIT(advdsk->avd_freelist);
+	LIST_INIT(&advdsk->avd_freelist);
 }
 
 void
-advvm_vdisk_set_domain(advdsk, adom)
-	advvm_vdisk_t	*advdsk;
-	advvm_domain_t 	*adom;
+advvm_vdisk_set_domain(advvm_vdisk_t *advdsk, advvm_domain_t *adom)
 {
 	advdsk->avd_domain = adom;
 }
 
 void
-advvm_vdisk_set(advdsk, vindex, vsize, vsector, vcluster, vnumcluster)
-	advvm_vdisk_t	*advdsk;
-	u_int 			vsector;
-	uint32_t vindex, vsize, vcluster, vnumcluster;
+advvm_vdisk_set(advvm_vdisk_t *advdsk, uint32_t vindex, uint32_t vsize,
+    u_int vsector, uint32_t vcluster, uint32_t vnumcluster)
 {
-	advvm_vdfree_t 	*advfree;
+	advvm_vdfree_t *advfree;
+
 	advdsk->avd_vdindex = vindex;
 	advdsk->avd_vdsize = vsize;
 	advdsk->avd_vdsector = vsector;
 	advdsk->avd_vdcluster = vcluster;
 	advdsk->avd_numcluster = vnumcluster;
 
-	advvm_malloc((advvm_vdfree_t *)advfree, sizeof(advvm_vdfree_t *), M_WAITOK);
-	/* TODO: Calculate free space before adding to vdfree */
-	advvm_vdfree_add(advdsk, advfree, vsector, vcluster, vnumcluster);
+	advfree = advvm_malloc(sizeof(*advfree), M_WAITOK);
+	advvm_vdfree_add(advdsk, advfree, 0, vcluster);
 }
 
-void
-advvm_vdisk_insert(advdsk, adom)
-	advvm_vdisk_t	*advdsk;
-	advvm_domain_t 	*adom;
+advvm_vdisk_t *
+advvm_vdisk_insert(advvm_vdisk_t *advdsk, advvm_domain_t *adom)
 {
-
-	if(advdsk == NULL) {
-		advvm_malloc((advvm_vdisk_t *)advdsk, sizeof(advvm_vdisk_t *), M_WAITOK);
+	if (advdsk == NULL) {
+		advdsk = advvm_malloc(sizeof(*advdsk), M_WAITOK);
+		advvm_vdisk_init(advdsk);
 	}
 	advvm_vdisk_set_domain(advdsk, adom);
+	if (adom != NULL) {
+		TAILQ_INSERT_TAIL(&adom->dom_vdisks, advdsk, avd_entries);
+	}
+	return (advdsk);
 }
 
 void
-advvm_vdfree_add(advdsk, advfree, cluster, number)
-	advvm_vdisk_t 	*advdsk;
-	advvm_vdfree_t 	*advfree;
-	uint32_t cluster, number;
+advvm_vdfree_add(advvm_vdisk_t *advdsk, advvm_vdfree_t *advfree,
+    uint32_t cluster, uint32_t number)
 {
-	struct advvm_freelist *freelist;
-	freelist = advdsk->avd_freelist;
-
 	advfree->avd_startcluster = cluster;
 	advfree->avd_numcluster = number;
-
-	LIST_INSERT_HEAD(freelist, advfree, avd_entry);
+	LIST_INSERT_HEAD(&advdsk->avd_freelist, advfree, avd_entry);
 }
 
 advvm_vdfree_t *
-advvm_vdfree_lookup(advdsk, vindex, cluster, number)
-	advvm_vdisk_t *advdsk;
-	uint32_t vindex, cluster, number;
+advvm_vdfree_lookup(advvm_vdisk_t *advdsk, uint32_t vindex,
+    uint32_t cluster, uint32_t number)
 {
-	struct advvm_freelist *freelist;
 	advvm_vdfree_t *advfree;
 
-	freelist = advdsk->avd_freelist;
-	LIST_FOREACH(advfree, freelist, avd_entry) {
-		if (advdsk->avd_vdindex == vindex) {
-			if(advfree->avd_startcluster == cluster && advfree->avd_numcluster == number) {
-				return (advfree);
-			}
+	if (advdsk->avd_vdindex != vindex) {
+		return (NULL);
+	}
+	LIST_FOREACH(advfree, &advdsk->avd_freelist, avd_entry) {
+		if (advfree->avd_startcluster == cluster &&
+		    advfree->avd_numcluster == number) {
+			return (advfree);
 		}
 	}
 	return (NULL);
 }
 
 void
-advvm_vdfree_remove(advdsk, vindex, cluster, number)
-	advvm_vdisk_t *advdsk;
-	uint32_t vindex, cluster, number;
+advvm_vdfree_remove(advvm_vdisk_t *advdsk, uint32_t vindex,
+    uint32_t cluster, uint32_t number)
 {
 	advvm_vdfree_t *advfree;
 
 	advfree = advvm_vdfree_lookup(advdsk, vindex, cluster, number);
-	if(advfree != NULL) {
+	if (advfree != NULL) {
 		LIST_REMOVE(advfree, avd_entry);
+		advvm_free(advfree);
 	}
 }

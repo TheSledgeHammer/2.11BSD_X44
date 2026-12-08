@@ -269,13 +269,7 @@ advvm_size(dev_t dev)
 }
 
 char *
-advvm_strcat(to, from)
-    char *to;
-	const char *from;
+advvm_strcat(char *dst, size_t dstsize, const char *src)
 {
-    char res[ADVVM_NAME_LEN];
-    strcpy(res, to);
-    strcat(res, from);
-
-    return (res);
+	return (strlcat(dst, src, dstsize));
 }

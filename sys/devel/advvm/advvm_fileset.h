@@ -1,6 +1,6 @@
 /*
  * The 3-Clause BSD License:
- * Copyright (c) 2020 Martin Kelly
+ * Copyright (c) 2020, 2026 Martin Kelly
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -41,7 +41,8 @@
 struct advvm_fileset {
     TAILQ_ENTRY(advvm_fileset)      fst_entries;                    /* list of fileset entries per domain */
     char                            fst_name[ADVVM_NAME_LEN];       /* fileset name */
-    uint32_t                        fst_id[ADVVM_UUID_LEN];         /* fileset uid */
+    uint32_t                        fst_id;         				/* fileset uid */
+    uint32_t                    	fst_flags;						/* fileset flags */
     uint32_t						fst_hash;						/* tag/file directory hash */
 
     /* fileset mcell information */
@@ -51,7 +52,7 @@ struct advvm_fileset {
     /* fileset directory information */
     advvm_file_dir_t		   		fst_fdir;						/* file directory */
     /* fileset allocation */
-    advvm_storage_t 		    	*fst_storage;					/* deprecation pending!! */
+    advvm_storage_t 		    	*fst_storage;
 
     u_long							fst_start;						/* region substart within domain */
     u_long							fst_end;						/* region subend within domain */

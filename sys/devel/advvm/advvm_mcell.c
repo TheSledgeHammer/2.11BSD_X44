@@ -1,6 +1,6 @@
 /*
  * The 3-Clause BSD License:
- * Copyright (c) 2020 Martin Kelly
+ * Copyright (c) 2020, 2026 Martin Kelly
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -28,7 +28,6 @@
  *	@(#)advvm_mcell.c 1.0 	22/05/23
  */
 
-
 #include <sys/cdefs.h>
 
 #include <sys/null.h>
@@ -42,26 +41,27 @@
 
 #define MCELL_MASK 		32							/* hash mask */
 
-struct advcell_list advcell_table;
+struct advcell_list advcell_table[MCELL_MASK];
 
 void
-advvm_mcell_init(adfst)
-	advvm_fileset_t 	*adfst;
+advvm_mcell_init(advvm_fileset_t *adfst)
 {
-	LIST_INIT(&advcell_table);
+	int i;
+
+	for (i = 0; i < MCELL_MASK; i++) {
+		LIST_INIT(&advcell_table[i]);
+	}
 }
 
 unsigned long
-advvm_mcell_hash(adfst)
-	advvm_fileset_t *adfst;
+advvm_mcell_hash(advvm_fileset_t *adfst)
 {
 	Fnv32_t hash = fnv_32_buf(&adfst, sizeof(*adfst), FNV1_32_INIT) % MCELL_MASK;
 	return (hash);
 }
 
 struct advcell_list  *
-advvm_mcell_table(adfst)
-	advvm_fileset_t 	*adfst;
+advvm_mcell_table(advvm_fileset_t *adfst)
 {
 	struct advcell_list  *cell;
 
@@ -70,8 +70,7 @@ advvm_mcell_table(adfst)
 }
 
 void
-advvm_mcell_add(adfst)
-	advvm_fileset_t 	*adfst;
+advvm_mcell_add(advvm_fileset_t *adfst)
 {
 	struct advcell_list  *cell;
 	advvm_cell_t		*admc;
@@ -81,7 +80,7 @@ advvm_mcell_add(adfst)
 	KASSERT(adfst != NULL);
 
 	cell = advvm_mcell_table(adfst);
-	admc = (struct advvm_cell *)malloc(sizeof(struct advvm_cell), M_ADVVM, M_WAITOK);
+	admc = (struct advvm_cell *)advvm_malloc(sizeof(struct advvm_cell), M_WAITOK);
 	tag = advvm_mcell_set_tag_directory(adfst->fst_name, adfst->fst_id);
 	fdir = advvm_mcell_set_file_directory(admc->ac_tag, admc->ac_tag->tag_name);
 
@@ -93,13 +92,13 @@ advvm_mcell_add(adfst)
 }
 
 advvm_cell_t *
-advvm_mcell_find(adfst)
-	advvm_fileset_t 	*adfst;
+advvm_mcell_find(advvm_fileset_t *adfst)
 {
 	struct advcell_list  *cell;
 	advvm_cell_t		*admc;
 
 	KASSERT(adfst != NULL);
+
 	cell = advvm_mcell_table(adfst);
 	LIST_FOREACH(admc, cell, ac_next) {
 		if (admc == adfst->fst_mcell) {
@@ -110,13 +109,13 @@ advvm_mcell_find(adfst)
 }
 
 void
-advvm_mcell_remove(adfst)
-	advvm_fileset_t 	*adfst;
+advvm_mcell_remove(advvm_fileset_t *adfst)
 {
 	struct advcell_list  *cell;
 	advvm_cell_t		*admc;
 
 	KASSERT(adfst != NULL);
+
 	cell = advvm_mcell_table(adfst);
 	LIST_FOREACH(admc, cell, ac_next) {
 		if (admc == adfst->fst_mcell) {
@@ -129,9 +128,7 @@ advvm_mcell_remove(adfst)
  * tag directory hash: from tag name & tag id pair
  */
 uint32_t
-advvm_mcell_tag_hash(tag_name, tag_id)
-	const char  *tag_name;
-	uint32_t    tag_id;
+advvm_mcell_tag_hash(const char *tag_name, uint32_t tag_id)
 {
 	uint32_t hash1 = triple32(strlen(tag_name) + sizeof(tag_name)) % MCELL_MASK;
 	uint32_t hash2 = triple32(tag_id) % MCELL_MASK;
@@ -142,9 +139,7 @@ advvm_mcell_tag_hash(tag_name, tag_id)
  * file directory hash: from tag & file directory name pair
  */
 uint32_t
-advvm_mcell_fdir_hash(tag_dir, fdr_name)
-	advvm_tag_dir_t   *tag_dir;
-	const char        *fdr_name;
+advvm_mcell_fdir_hash(advvm_tag_dir_t *tag_dir, const char *fdr_name)
 {
 	uint32_t hash1 = advvm_mcell_tag_hash(tag_dir->tag_name, tag_dir->tag_id);
 	uint32_t hash2 = triple32(strlen(fdr_name) + sizeof(fdr_name)) % MCELL_MASK;
@@ -155,13 +150,11 @@ advvm_mcell_fdir_hash(tag_dir, fdr_name)
  * set fileset's tag directory name and id.
  */
 advvm_tag_dir_t *
-advvm_mcell_set_tag_directory(name, id)
-	const char            *name;
-	uint32_t        id;
+advvm_mcell_set_tag_directory(const char *name, uint32_t id)
 {
 	advvm_tag_dir_t *tag;
 
-	tag = (struct advvm_tag_directory *)malloc(sizeof(struct advvm_tag_directory *), M_ADVVM, M_WAITOK);
+	tag = (struct advvm_tag_directory *)advvm_malloc(sizeof(struct advvm_tag_directory), M_WAITOK);
 	tag->tag_name = name;
 	tag->tag_id = id;
 
@@ -172,13 +165,11 @@ advvm_mcell_set_tag_directory(name, id)
  * set file directory: tag and name.
  */
 advvm_file_dir_t *
-advvm_mcell_set_file_directory(tag, name)
-	advvm_tag_dir_t *tag;
-	const char            *name;
+advvm_mcell_set_file_directory(advvm_tag_dir_t *tag, const char *name)
 {
 	advvm_file_dir_t *fdir;
 
-	fdir = (struct advvm_file_dir_t *)malloc(sizeof(struct advvm_file_dir_t *), M_ADVVM, M_WAITOK);
+	fdir = (struct advvm_file_dir_t *)advvm_malloc(sizeof(struct advvm_file_dir), M_WAITOK);
 	fdir->fdr_tag = tag;
 	fdir->fdr_name = name;
 
@@ -186,8 +177,7 @@ advvm_mcell_set_file_directory(tag, name)
 }
 
 advvm_tag_dir_t *
-advvm_mcell_get_tag_directory(adfst)
-	advvm_fileset_t 	*adfst;
+advvm_mcell_get_tag_directory(advvm_fileset_t *adfst)
 {
 	advvm_cell_t *admc;
 	admc = advvm_mcell_find(adfst);
@@ -200,8 +190,7 @@ advvm_mcell_get_tag_directory(adfst)
 }
 
 advvm_file_dir_t *
-advvm_mcell_get_file_directory(adfst)
-	advvm_fileset_t 	*adfst;
+advvm_mcell_get_file_directory(advvm_fileset_t *adfst)
 {
 	advvm_cell_t *admc;
 

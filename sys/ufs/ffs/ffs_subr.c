@@ -119,7 +119,7 @@ ffs_fragacct(fs, fragmap, fraglist, cnt)
 	}
 }
 
-#if defined(KERNEL) && defined(DIAGNOSTIC)
+#if defined(_KERNEL) && defined(DIAGNOSTIC)
 void
 ffs_checkoverlap(bp, ip)
 	struct buf *bp;
@@ -150,7 +150,7 @@ ffs_checkoverlap(bp, ip)
 		panic("Disk buffer overlap");
 	}
 }
-#endif /* DIAGNOSTIC */
+#endif /* _KERNEL || DIAGNOSTIC */
 
 /*
  * block operations
@@ -238,3 +238,41 @@ ffs_setblock(fs, cp, h)
 		panic("ffs_setblock");
 	}
 }
+
+#ifdef UFS211_ONLY
+
+/*
+ * Used in UFS211. (ufs211_vfsops.c: ufs211_mountfs)
+ * To prevent the kernel mistakingly mounting ffs instead of ufs211.
+ *
+ * Checks ffs fs_magic. If equals FS_MAGIC or bread error
+ * returns EINVAL else returns 0.
+ */
+int
+ffs_check_magic(struct vnode *devvp, struct ucred *cred)
+{
+    struct fs *ffs;
+    struct buf *bp = NULL;
+    int error;
+
+    error = bread(devvp, (ufs2_daddr_t)(SBOFF / DEV_BSIZE), SBSIZE, cred, &bp);
+    if (error) {
+        goto out;
+    }
+    ffs = (struct fs *)bp->b_data;
+    if (ffs->fs_magic == FS_MAGIC) {
+        error = EINVAL;
+        goto out;
+    }
+
+    brelse(bp);
+    return (0);
+
+out:
+    if (bp != NULL) {
+        brelse(bp);
+    }
+    return (error);
+}
+
+#endif /* UFS211_ONLY */

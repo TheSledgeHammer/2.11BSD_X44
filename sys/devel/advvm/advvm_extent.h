@@ -1,6 +1,6 @@
 /*
  * The 3-Clause BSD License:
- * Copyright (c) 2020 Martin Kelly
+ * Copyright (c) 2020, 2026 Martin Kelly
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -40,16 +40,16 @@ typedef struct extent			advvm_storage_t;
 #define ADVVM_NOEXTENT			0x01
 
 /* prototypes */
-
 advvm_storage_t *advvm_extent_create(char *, u_long, u_long, caddr_t, size_t, int);
-int				advvm_extent_allocate_region(advvm_storage_t *, u_long, u_long, int);
-int				advvm_extent_allocate_subregion(advvm_storage_t *, u_long, u_long, u_long, u_long, u_long, int);
-int				advvm_extent_free(advvm_storage_t *, u_long, u_long, int);
-void			advvm_extent_destroy(advvm_storage_t *);
+int             advvm_extent_allocate_region(advvm_storage_t *, u_long, u_long, int);
+int             advvm_extent_allocate_subregion(advvm_storage_t *, u_long, u_long, u_long, u_long, u_long, int);
+int             advvm_extent_free(advvm_storage_t *, u_long, u_long, int);
+void            advvm_extent_destroy(advvm_storage_t *);
+bool_t          advvm_extent_check(advvm_storage_t *);
 
-/* generic malloc & free */
-void			advvm_malloc(void *, u_long, int);
-void			advvm_calloc(int, void *, u_long, int);
-void			advvm_free(void *);
+/* Generic kernel allocator wrappers */
+void            *advvm_malloc(size_t, int);
+void            *advvm_calloc(size_t, size_t, int);
+void            advvm_free(void *);
 
 #endif /* _ADVVM_EXTENT_H_ */
