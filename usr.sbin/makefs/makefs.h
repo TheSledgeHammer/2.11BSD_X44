@@ -249,7 +249,7 @@ extern	struct stat stampst;
 		struct timeval end, td;			\
 		gettimeofday(&end, NULL);		\
 		timersub(&end, &(x), &td);		\
-		printf("%s took %lld.%06ld seconds\n",	\
+		printf("%s took %ld.%06ld seconds\n",	\
 		    (d), td.tv_sec, td.tv_usec);	\
 	}
 
