@@ -69,8 +69,6 @@ struct mbuf;
 struct vfsconf;
 
 __BEGIN_DECLS
-
-#ifndef UFS211_ONLY
 int			ffs_blkatoff(struct vop_blkatoff_args *);
 int			ffs_bmap(struct vop_bmap_args *);
 int			ffs_fsync(struct vop_fsync_args *);
@@ -106,14 +104,9 @@ int			ffs_vget(struct mount *, ino_t, struct vnode **);
 int			ffs_vptofh(struct vnode *, struct fid *);
 int			ffs_flushfiles(struct mount *, int, struct proc *);
 int			bwrite(struct buf *);		/* FFS needs a bwrite routine.  XXX */
-
 #ifdef DIAGNOSTIC
 void		ffs_checkoverlap(struct buf *, struct inode *);
 #endif
-
-#else /* !UFS211_ONLY */
-int 		ffs_check_magic(struct vnode *, struct ucred *);
-#endif /* !UFS211_ONLY */
 __END_DECLS
 
 extern struct vnodeops ffs_vnodeops;

@@ -47,6 +47,8 @@
 #include <ufs/ffs/fs.h>
 #include <ufs/ffs/ffs_extern.h>
 
+#include <ufs/ufs211/ufs211_extern.h>
+
 /*
  * Return buffer with the contents of block "offset" from the beginning of
  * directory "ip".  If "res" is non-zero, fill it in with a pointer to the
@@ -239,8 +241,6 @@ ffs_setblock(fs, cp, h)
 	}
 }
 
-#ifdef UFS211_ONLY
-
 /*
  * Used in UFS211. (ufs211_vfsops.c: ufs211_mountfs)
  * To prevent the kernel mistakingly mounting ffs instead of ufs211.
@@ -274,5 +274,3 @@ out:
     }
     return (error);
 }
-
-#endif /* UFS211_ONLY */
