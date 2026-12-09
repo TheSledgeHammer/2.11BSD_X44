@@ -53,9 +53,6 @@
 #include <ufs/ufs211/ufs211_mount.h>
 #include <miscfs/specfs/specdev.h>
 
-#define UFS211_ONLY
-#include <ufs/ffs/ffs_extern.h> /* required for ffs_check_magic */
-
 struct vfsops ufs211_vfsops = {
 		.vfs_mount = ufs211_mount,
 		.vfs_start = ufs211_start,

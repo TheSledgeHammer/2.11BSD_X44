@@ -65,6 +65,10 @@ struct ufs211_args;
 struct ufs211_fs;
 
 __BEGIN_DECLS
+
+/* ffs */
+int         ffs_check_magic(struct vnode *, struct ucred *);
+
 /* ufs211 bufmap */
 void        ufs211_bufmap_init(void);
 void 		ufs211_mapin(void *);			/* allocate to the buffer (* buffer only) */
