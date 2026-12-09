@@ -16,6 +16,6 @@ LDADD=	-L${LIBARCHIVE_FE_DIR} -larchive_fe -larchive -lexpat -lbz2 -lz \
 
 CPPFLAGS+=	-I${LIBARCHIVEDIR}/libarchive_fe
 
-/* XZ Not supported yet */
+# XZ Not supported yet
 # ${LIBLZMA} 
 # -llzma
