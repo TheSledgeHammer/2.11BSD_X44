@@ -2171,7 +2171,7 @@ ai_unmapped(struct addrinfo *ai)
 	if (ai->ai_family != AF_INET6)
 		return;
 	if (ai->ai_addrlen != sizeof(struct sockaddr_in6) ||
-	    sizeof(sin) > ai->ai_addrlen)
+	    sizeof(sin) > (unsigned int)ai->ai_addrlen)
 		return;
 	sin6 = (struct sockaddr_in6 *)ai->ai_addr;
 	if (!IN6_IS_ADDR_V4MAPPED(&sin6->sin6_addr))
