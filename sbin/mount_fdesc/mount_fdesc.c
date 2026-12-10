@@ -36,13 +36,17 @@
  */
 
 #ifndef lint
+#if 0
 char copyright[] =
 "@(#) Copyright (c) 1992, 1993, 1994\n\
 	The Regents of the University of California.  All rights reserved.\n";
+#endif
 #endif /* not lint */
 
 #ifndef lint
+#if 0
 static char sccsid[] = "@(#)mount_fdesc.c	8.3 (Berkeley) 4/26/95";
+#endif
 #endif /* not lint */
 
 #include <sys/param.h>
@@ -61,7 +65,7 @@ struct mntopt mopts[] = {
 	{ NULL }
 };
 
-void	usage(void);
+void usage(void);
 
 int
 main(int argc, char *argv[])

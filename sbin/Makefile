@@ -32,6 +32,7 @@ SUBDIR+= mount_lfs
 SUBDIR+= mount_lofs
 SUBDIR+= mount_msdos
 SUBDIR+= mount_ufml
+SUBDIR+= mount_ufs211
 SUBDIR+= mount_union
 
 .if (${USE_INET6} != "no")

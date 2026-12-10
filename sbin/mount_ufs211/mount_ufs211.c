@@ -32,11 +32,13 @@
  */
 
 #if	!defined(lint) && defined(DOSCCS)
+#if 0
 static char copyright[] =
 "@(#) Copyright (c) 1993, 1994\n\
 	The Regents of the University of California.  All rights reserved.\n";
 
 static char sccsid[] = "@(#)mount_ufs.c	8.2.2 (2.11BSD) 1996/4/18";
+#endif
 #endif /* not lint */
 
 #include <sys/param.h>
@@ -52,7 +54,7 @@ static char sccsid[] = "@(#)mount_ufs.c	8.2.2 (2.11BSD) 1996/4/18";
 
 #include "mntopts.h"
 
-void	usage();
+void usage(void);
 
 static struct mntopt mopts[] = {
 	MOPT_STDOPTS,

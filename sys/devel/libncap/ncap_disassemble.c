@@ -53,6 +53,7 @@ __RCSID("$NetBSD: npf_disassemble.c,v 1.3.2.7 2012/08/13 19:43:44 riz Exp $");
 #include <net/nbpf/nbpf_ncode.h>
 
 #include "ncap.h"
+#include "ncap_var.h"
 
 enum {
 	NBPF_SHOW_SRCADDR,
@@ -79,7 +80,7 @@ struct ncap_inf {
 	size_t			ni_targidx;
 
 	/* Other meta-data. */
-	npfvar_t 		*ni_vlist[NBPF_SHOW_COUNT];
+	ncapvar_t 		*ni_vlist[NBPF_SHOW_COUNT];
 	int				ni_proto;
 	bool			ni_srcdst;
 };
@@ -119,15 +120,15 @@ ncap_ncode_add_target(ncap_inf_t *ni, const uint32_t *pc)
 static void
 ncap_ncode_add_vp(ncap_inf_t *ni, char *buf, unsigned idx)
 {
-	nbpfvar_t *vl = ni->ni_vlist[idx];
+	ncapvar_t *vl = ni->ni_vlist[idx];
 
 	if (vl == NULL) {
-		vl = npfvar_create(".list");
+		vl = ncapvar_create(".list");
 		ni->ni_vlist[idx] = vl;
 	}
-	nbpfvar_t *vp = npfvar_create(".string");
-	npfvar_add_element(vp, NPFVAR_STRING, buf, strlen(buf) + 1);
-	npfvar_add_elements(vl, vp);
+	ncapvar_t *vp = ncapvar_create(".string");
+	ncapvar_add_element(vp, NCAPVAR_STRING, buf, strlen(buf) + 1);
+	ncapvar_add_elements(vl, vp);
 }
 
 static void

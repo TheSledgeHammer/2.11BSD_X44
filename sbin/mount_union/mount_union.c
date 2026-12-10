@@ -66,7 +66,7 @@ static const struct mntopt mopts[] = {
 };
 
 int	main(int, char *[]);
-int	mount_union(int argc, char **argv);
+int	mount_union(int, char **);
 static int	subdir(const char *, const char *);
 static void	usage(void);
 

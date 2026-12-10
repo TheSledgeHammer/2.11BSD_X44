@@ -43,7 +43,9 @@ __RCSID("$NetBSD: mount_msdos.c,v 1.34 2004/01/05 23:27:16 jmmv Exp $");
 #include <sys/param.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
-#include <msdosfs/msdosfsmount.h>
+
+#include <fs/msdosfs/msdosfsmount.h>
+
 #include <ctype.h>
 #include <err.h>
 #include <grp.h>

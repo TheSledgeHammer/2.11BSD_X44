@@ -5,4 +5,4 @@
  * This is not needed on native NetBSD, so provide an empty header.
  */
 
-#include <sys/statvfs.h>
+//#include <sys/statvfs.h>
