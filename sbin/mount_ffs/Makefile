@@ -9,6 +9,10 @@ MAN=	mount_ffs.8
 MLINKS=	mount_ffs.8 mount_ufs.8
 LINKS=  ${BINDIR}/mount_ffs ${BINDIR}/mount_ufs
 
+MOUNT=	${NETBSDSRCDIR}/sbin/mount
+CPPFLAGS+= -I${MOUNT}
+.PATH:	${MOUNT}
+
 DPADD+=${LIBUTIL}
 LDADD+=-lutil
 

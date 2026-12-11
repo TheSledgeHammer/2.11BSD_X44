@@ -55,7 +55,7 @@ __RCSID("$NetBSD: mount_ffs.c,v 1.15 2003/08/07 10:04:27 agc Exp $");
 #include <string.h>
 #include <unistd.h>
 
-#include <mntopts.h>
+#include "mntopts.h"
 
 static void	ffs_usage(void);
 int	main(int, char *[]);
