@@ -29,6 +29,5 @@ COPTS.cd9660.c+=		${GCC_NO_STRINGOP_TRUNCATION} ${GCC_NO_FORMAT_TRUNCATION}
 COPTS.cd9660_conversion.c+=	${GCC_NO_FORMAT_TRUNCATION}
 .endif
 
-WARNS?=2
-
 .include <bsd.prog.mk>
+# DO NOT DELETE

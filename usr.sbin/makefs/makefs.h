@@ -169,18 +169,6 @@ typedef struct makefs_fsinfo  {
 	option_t *fs_options;	/* File system specific options */
 } fsinfo_t;
 
-/*
-void        ffs_prep_opts(fsinfo_t *)
-int         ffs_parse_opts(const char *, fsinfo_t *)
-void        ffs_cleanup_opts(fsinfo_t *);
-void        ffs_makefs(const char *, const char *, fsnode *, fsinfo_t *);
-
-void		cd9660_prep_opts(fsinfo_t *);
-int		    cd9660_parse_opts(const char *, fsinfo_t *);
-void		cd9660_cleanup_opts(fsinfo_t *);
-void		cd9660_makefs(const char *, const char *, fsnode *, fsinfo_t *);
-*/
-
 void		apply_specfile(const char *, const char *, fsnode *, int);
 void		dump_fsnodes(fsnode *);
 const char 	*inode_type(mode_t);
@@ -249,8 +237,8 @@ extern	struct stat stampst;
 		struct timeval end, td;			\
 		gettimeofday(&end, NULL);		\
 		timersub(&end, &(x), &td);		\
-		printf("%s took %ld.%06ld seconds\n",	\
-		    (d), td.tv_sec, td.tv_usec);	\
+		printf("%s took %lld.%06ld seconds\n",	\
+		    (d), (long long)td.tv_sec, (long)td.tv_usec);	\
 	}
 
 
