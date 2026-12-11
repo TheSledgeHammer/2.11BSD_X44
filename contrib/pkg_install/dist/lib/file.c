@@ -271,7 +271,7 @@ remove_files(const char *path, const char *pattern)
 	}
 
 	/* deleting globbed files */
-	for (j = 0; j < globbed.gl_pathc; j++)
+	for (j = 0; j < (size_t)globbed.gl_pathc; j++)
 		if (unlink(globbed.gl_pathv[j]) < 0)
 			warn("can't delete ``%s''", globbed.gl_pathv[j]);
 
