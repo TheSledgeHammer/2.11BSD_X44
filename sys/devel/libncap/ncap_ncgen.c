@@ -426,19 +426,127 @@ ncap_gennc_proto(ncap_ctx_t *ctx, uint8_t addrlen, uint8_t proto)
 	ncap_ncgen_putptr(ctx, nc);
 }
 
+/*
+ * ncap_gennc_ether: match MAC/ARP/EtherType (4 words + 2 jump words = 6 words).
+ * Matches nbpf_instructions[NBPF_OPCODE_ETHER]:
+ *   op[0] = NBPF_OPERAND_SD
+ *   op[1] = NBPF_OPERAND_NET_ADDRESS4 (4-byte target/IPv4 address)
+ *   op[2] = NBPF_OPERAND_ETHER_TYPE
+ */
 void
-ncap_ncgen_print(const void *code, size_t len)
+ncap_gennc_ether(ncap_ctx_t *ctx, int opts, const nbpf_addr_t *addr,
+    uint16_t etype)
 {
-#if 0
-	const uint32_t *op = code;
+	uint32_t *nc = ncap_ncgen_getptr(ctx, 6 /* words */);
+	const uint32_t *a = (const uint32_t *)addr;
 
-	while (len) {
-		printf("\t> |0x%02x|\n", (u_int)*op++);
-		len -= sizeof(*op);
-	}
-#else
-	ncap_inf_t *ni = ncap_ncode_disinf(stdout);
-	ncap_ncode_disassemble(ni, code, len);
-	free(ni);
-#endif
+	assert(((opts & NCAP_MATCH_SRC) != 0) ^ ((opts & NCAP_MATCH_DST) != 0));
+
+	*nc++ = NBPF_OPCODE_ETHER;
+	*nc++ = (opts & (NCAP_MATCH_DST | NCAP_MATCH_SRC)) >> 1;
+	*nc++ = (a != NULL) ? a[0] : 0;
+	*nc++ = (uint32_t)etype;
+
+	ncap_ncgen_addjmp(ctx, &nc);
+	ncap_ncgen_putptr(ctx, nc);
+}
+
+/*
+ * ncap_gennc_move: move immediate value into register R0..R3 (3 words).
+ * op[0] = NBPF_OPERAND_VALUE, op[1] = NBPF_OPERAND_REGISTER
+ */
+void
+ncap_gennc_move(ncap_ctx_t *ctx, uint32_t val, uint8_t reg)
+{
+	uint32_t *nc = ncap_ncgen_getptr(ctx, 3 /* words */);
+
+	assert((reg & ~0x3) == 0);
+	*nc++ = NBPF_OPCODE_MOVE;
+	*nc++ = val;
+	*nc++ = (uint32_t)reg;
+	ncap_ncgen_putptr(ctx, nc);
+}
+
+/*
+ * ncap_gennc_lw: load word/bytes of length (1, 2, or 4) at current offset into reg (3 words).
+ * op[0] = NBPF_OPERAND_LENGTH, op[1] = NBPF_OPERAND_REGISTER
+ */
+void
+ncap_gennc_lw(ncap_ctx_t *ctx, uint32_t len, uint8_t reg)
+{
+	uint32_t *nc = ncap_ncgen_getptr(ctx, 3 /* words */);
+
+	assert((reg & ~0x3) == 0);
+	*nc++ = NBPF_OPCODE_LW;
+	*nc++ = len;
+	*nc++ = (uint32_t)reg;
+	ncap_ncgen_putptr(ctx, nc);
+}
+
+/*
+ * ncap_gennc_advr: advance packet offset by value in reg (2 words).
+ * op[0] = NBPF_OPERAND_REGISTER
+ */
+void
+ncap_gennc_advr(ncap_ctx_t *ctx, uint8_t reg)
+{
+	uint32_t *nc = ncap_ncgen_getptr(ctx, 2 /* words */);
+
+	assert((reg & ~0x3) == 0);
+	*nc++ = NBPF_OPCODE_ADVR;
+	*nc++ = (uint32_t)reg;
+	ncap_ncgen_putptr(ctx, nc);
+}
+
+/*
+ * ncap_gennc_alu: immediate ALU/bitwise op on reg (ADD, SUB, MULT, DIV, NOT, AND, OR, XOR, SLL, SRL).
+ * op[0] = NBPF_OPERAND_VALUE, op[1] = NBPF_OPERAND_REGISTER
+ */
+void
+ncap_gennc_alu(ncap_ctx_t *ctx, uint32_t opcode, uint32_t val, uint8_t reg)
+{
+	uint32_t *nc = ncap_ncgen_getptr(ctx, 3 /* words */);
+
+	assert((reg & ~0x3) == 0);
+	*nc++ = opcode;
+	*nc++ = val;
+	*nc++ = (uint32_t)reg;
+	ncap_ncgen_putptr(ctx, nc);
+}
+
+/*
+ * ncap_gennc_cmp: compare immediate value with reg and branch on mismatch (5 words).
+ * op[0] = NBPF_OPERAND_VALUE, op[1] = NBPF_OPERAND_REGISTER + BNE
+ */
+void
+ncap_gennc_cmp(ncap_ctx_t *ctx, uint32_t val, uint8_t reg)
+{
+	uint32_t *nc = ncap_ncgen_getptr(ctx, 5 /* words */);
+
+	assert((reg & ~0x3) == 0);
+	*nc++ = NBPF_OPCODE_CMP;
+	*nc++ = val;
+	*nc++ = (uint32_t)reg;
+
+	ncap_ncgen_addjmp(ctx, &nc);
+	ncap_ncgen_putptr(ctx, nc);
+}
+
+/*
+ * ncap_gennc_cmpr: compare two registers and branch on mismatch (5 words).
+ * op[0] = NBPF_OPERAND_REGISTER, op[1] = NBPF_OPERAND_REGISTER + BNE
+ */
+void
+ncap_gennc_cmpr(ncap_ctx_t *ctx, uint8_t reg1, uint8_t reg2)
+{
+	uint32_t *nc = ncap_ncgen_getptr(ctx, 5 /* words */);
+
+	assert((reg1 & ~0x3) == 0);
+	assert((reg2 & ~0x3) == 0);
+	*nc++ = NBPF_OPCODE_CMPR;
+	*nc++ = (uint32_t)reg1;
+	*nc++ = (uint32_t)reg2;
+
+	ncap_ncgen_addjmp(ctx, &nc);
+	ncap_ncgen_putptr(ctx, nc);
 }

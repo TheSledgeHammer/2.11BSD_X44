@@ -36,6 +36,11 @@ __RCSID("$NetBSD: npfctl.c,v 1.10.2.6 2012/10/01 20:05:57 riz Exp $");
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#include <net/bpf.h>
+
+#include <net/nbpf/nbpf.h>
+#include <net/nbpf/nbpfdesc.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -69,8 +74,41 @@ xrealloc(void *ptr, size_t size)
 	return p;
 }
 
-int
+char *
 ncap_strerror(int errnum)
 {
 	return (strerror(errnum));
+}
+
+void
+ncap_build_table(ncap_t *n, const char *path, const char *desc)
+{
+	if (ncap_table_load_config(n, path) < 0) {
+		errx(EXIT_FAILURE, "%s", n->errbuf);
+	}
+
+	if (ncap_ncode_compile(n, desc) < 0) {
+		errx(EXIT_FAILURE, "%s", n->errbuf);
+	}
+}
+
+
+ncap_build(ncap_t *n, const char *path, const char *desc)
+{
+	ncap_t n;
+
+	if (ncap_table_load_config(&n, path) < 0) {
+
+	}
+
+	if (ncap_compile(&n, "tcp and src table blocklist and dst port 22") < 0)
+		errx(EXIT_FAILURE, "%s", n.errbuf);
+
+	if (ncap_setfilter(&n) < 0)
+		errx(EXIT_FAILURE, "%s", n.errbuf);
+
+	ncap_freecode(&n);
+
+	if (bpf_ncap_enable(&n) < 0)
+		errx(EXIT_FAILURE, "%s", n.errbuf);
 }

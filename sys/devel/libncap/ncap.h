@@ -45,20 +45,22 @@ struct ncap {
 struct ncap_table {
 	int cmd;
 	u_int tid;
+	int type;
 	int alen;
 	nbpf_addr_t addr;
 	nbpf_netmask_t mask;
-	int type;
 };
 
 /* ncap.c */
 void *zalloc(size_t);
 void *xrealloc(void *, size_t);
-int ncap_strerror(int);
 
-/* ncap_bpf.c */
-int bpf_ncap_enable(ncap_t *);
-int bpf_ncap_disable(ncap_t *);
+int ncap_nbpf_enable(ncap_t *);
+int ncap_nbpf_disable(ncap_t *);
+
+/* ncap_nbpf.c */
+int ncap_table_load_file(ncap_t *, ncap_table_t *, const char *);
+int ncap_table_load_config(ncap_t *, const char *);
 
 /* ncap_ncgen.c */
 /*
@@ -77,8 +79,6 @@ typedef struct ncap_ctx ncap_ctx_t;
 
 ncap_ctx_t *ncap_ncgen_create(void);
 void *ncap_ncgen_complete(ncap_ctx_t *, size_t *);
-void ncap_ncgen_print(const void *, size_t);
-
 void ncap_ncgen_group(ncap_ctx_t *);
 void ncap_ncgen_endgroup(ncap_ctx_t *);
 
@@ -90,16 +90,20 @@ void ncap_gennc_icmp6(ncap_ctx_t *, int, int);
 void ncap_gennc_tbl(ncap_ctx_t *, int, u_int);
 void ncap_gennc_tcpfl(ncap_ctx_t *, uint8_t, uint8_t);
 void ncap_gennc_proto(ncap_ctx_t *, uint8_t, uint8_t);
+void ncap_gennc_ether(ncap_ctx_t *, int, const nbpf_addr_t *, uint16_t);
+void ncap_gennc_move(ncap_ctx_t *, uint32_t, uint8_t);
+void ncap_gennc_lw(ncap_ctx_t *, uint32_t, uint8_t);
+void ncap_gennc_advr(ncap_ctx_t *, uint8_t);
+void ncap_gennc_alu(ncap_ctx_t *, uint32_t, uint32_t, uint8_t);
+void ncap_gennc_cmp(ncap_ctx_t *, uint32_t, uint8_t);
+void ncap_gennc_cmpr(ncap_ctx_t *, uint8_t, uint8_t);
 
-/* ncap_disassemble.c */
+/* ncap_compile.c */
 /*
- * N-code disassembler.
+ * N-code compiler/disassembler.
  */
 
-typedef struct ncap_inf ncap_inf_t;
-
-ncap_inf_t *ncap_ncode_disinf(FILE *);
-int ncap_ncode_disassemble(ncap_inf_t *, const void *, size_t);
+int ncap_ncode_compile(ncap_t *, const char *);
 
 /* ncap_table.c */
 int ncap_table_add(ncap_t *, ncap_table_t *);
@@ -107,5 +111,13 @@ int ncap_table_remove(ncap_t *, ncap_table_t *);
 int ncap_table_lookup(ncap_t *, ncap_table_t *);
 int ncap_table_create(ncap_t *, ncap_table_t *);
 int ncap_table_destroy(ncap_t *, ncap_table_t *);
+int ncap_table_add_entry(ncap_table_t *, int, const nbpf_addr_t *, const nbpf_netmask_t);
+bool ncap_table_exists(ncap_t *, ncap_table_t *, u_int);
+
+/* ncap_var.c */
+int ncapvar_register(const char *, u_int);
+void ncapvar_unregister(const char *);
+bool ncapvar_lookup_id(const char *, u_int *);
+void ncapvar_flush(void);
 
 #endif /* _LIBNCAP_NCAP_H_ */
