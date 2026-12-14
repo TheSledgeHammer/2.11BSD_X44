@@ -40,6 +40,13 @@ struct ncap {
 	int fd;
 	struct nbpf_program ncode;
 	char errbuf[NCAP_ERRBUF_SIZE + 1];
+
+	/* enable/disable */
+	int use_nbpf;	/* check nbpf */
+
+	/* read buffer */
+	int bufsize;
+	u_char *buffer;
 };
 
 struct ncap_table {
@@ -54,11 +61,19 @@ struct ncap_table {
 /* ncap.c */
 void *zalloc(size_t);
 void *xrealloc(void *, size_t);
+char *ncap_strerror(int);
 
-int ncap_nbpf_enable(ncap_t *);
-int ncap_nbpf_disable(ncap_t *);
+/* ncap_bpf.c */
+int bpf_enable_nbpf(ncap_t *);
+int bpf_disable_nbpf(ncap_t *);
+int ncap_open_bpf(ncap_t *, char *);
+void ncap_close_bpf(ncap_t *);
 
 /* ncap_nbpf.c */
+void ncap_freecode(ncap_t *);
+int ncap_setfilter(ncap_t *);
+ncap_t *ncap_open_live(const char *, char *);
+
 int ncap_table_load_file(ncap_t *, ncap_table_t *, const char *);
 int ncap_table_load_config(ncap_t *, const char *);
 

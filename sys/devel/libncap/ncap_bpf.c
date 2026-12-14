@@ -33,31 +33,84 @@
 
 #include <net/bpf.h>
 
+#include <paths.h>
+
 #include "ncap.h"
 
 int
-bpf_ncap_enable(ncap_t *n)
+bpf_enable_nbpf(ncap_t *n)
 {
 	int error;
 
 	error = ioctl(n->fd, BIOCSTARTNBPF, 1);
-    if (error < 0) {
-    	(void)snprintf(n->errbuf, NCAP_ERRBUF_SIZE, "BIOCSTARTNBPF: %s", ncap_strerror(errno));
-        return (error);
-    }
-    return (0);
+	if (error < 0) {
+		(void)snprintf(n->errbuf, NCAP_ERRBUF_SIZE, "BIOCSTARTNBPF: %s",
+				ncap_strerror(errno));
+		return (error);
+	}
+	n->use_nbpf = 1;
+	return (0);
 }
 
 int
-bpf_ncap_disable(ncap_t *n)
+bpf_disable_nbpf(ncap_t *n)
 {
 	int error;
 
 	error = ioctl(n->fd, BIOCSTOPNBPF, 0);
-    if (error < 0) {
-    	(void)snprintf(n->errbuf, NCAP_ERRBUF_SIZE, "BIOCSTOPNBPF: %s", ncap_strerror(errno));
-        return (error);
-    }
-    return (0);
+	if (error < 0) {
+		(void)snprintf(n->errbuf, NCAP_ERRBUF_SIZE, "BIOCSTOPNBPF: %s",
+				ncap_strerror(errno));
+		return (error);
+	}
+	n->use_nbpf = 0;
+	return (0);
 }
 
+int
+ncap_open_bpf(ncap_t *n, char *errbuf)
+{
+	int fd;
+#ifndef _PATH_BPF
+	int np = 0;
+	char device[sizeof "/dev/bpf0000000000"];
+#else
+	const char *device = _PATH_BPF;
+#endif
+
+#ifndef _PATH_BPF
+	/*
+	 * Go through all the minors and find one that isn't in use.
+	 */
+	do {
+		(void)snprintf(device, sizeof(device), "/dev/bpf%d", np++);
+		fd = open(device, O_RDWR);
+	} while (fd < 0 && errno == EBUSY);
+
+	if (fd < 0) {
+		(void)snprintf(errbuf, NCAP_ERRBUF_SIZE, "(no devices found) %s: %s",
+				device, ncap_strerror(errno));
+	}
+
+#else
+
+	if ((fd = open(device, O_RDWR)) == -1) {
+		(void)snprintf(errbuf, NCAP_ERRBUF_SIZE, "(cannot open device) %s: %s",
+				device, ncap_strerror(errno));
+	}
+#endif
+	return (fd);
+}
+
+void
+ncap_close_bpf(ncap_t *n)
+{
+	if (n->buffer != NULL) {
+		free(n->buffer);
+	}
+
+	if (n->fd >= 0) {
+		(void)close(n->fd);
+		n->fd = -1;
+	}
+}

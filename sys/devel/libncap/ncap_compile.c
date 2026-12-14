@@ -160,7 +160,7 @@ struct ncap_parser {
 };
 typedef struct ncap_parser ncap_parser_t;
 
-static void ncap_ncode_parse_or_expr(ncap_parser_t *);
+static void ncap_ncode_parse_primitive(ncap_parser_t *);
 
 static void
 ncap_ncode_parse_err(ncap_parser_t *p, const char *fmt, ...)
@@ -432,10 +432,12 @@ ncap_ncode_emit_port_match(ncap_parser_t *p, int dir, int proto_flags, uint16_t 
 	int protos[2];
 	int nprotos = 0;
 
-	if (proto_flags & NCAP_MATCH_TCP)
+	if (proto_flags & NCAP_MATCH_TCP) {
 		protos[nprotos++] = NCAP_MATCH_TCP;
-	if (proto_flags & NCAP_MATCH_UDP)
+	}
+	if (proto_flags & NCAP_MATCH_UDP) {
 		protos[nprotos++] = NCAP_MATCH_UDP;
+	}
 	if (nprotos == 0) {
 		protos[nprotos++] = NCAP_MATCH_TCP;
 		protos[nprotos++] = NCAP_MATCH_UDP;
@@ -484,6 +486,40 @@ ncap_ncode_parse_val_reg(ncap_parser_t *p, uint32_t *val, uint8_t *reg, const ch
 	*reg = p->cur.reg;
 	ncap_ncode_next_token(p);
 	return true;
+}
+
+static void
+ncap_ncode_parse_and_expr(ncap_parser_t *p)
+{
+	ncap_ncode_parse_primitive(p);
+	while (!p->failed && p->cur.type == TOK_AND) {
+		if (p->in_group) {
+			ncap_ncode_parse_err(p,
+					"'and' inside 'or' group is not supported by flat n-code groups");
+			return;
+		}
+		ncap_ncode_next_token(p);
+		ncap_ncode_parse_primitive(p);
+	}
+}
+
+static void
+ncap_ncode_parse_or_expr(ncap_parser_t *p)
+{
+	ncap_ncode_parse_and_expr(p);
+	if (!p->failed && p->cur.type == TOK_OR) {
+		if (p->in_group) {
+			ncap_ncode_parse_err(p, "nested 'or' groups are not supported");
+			return;
+		}
+		/*
+		 * Note: The first branch has already emitted 1 fragment into ctx.
+		 * Because ncap_ncgen_group() snapshots nc_jmp_it before the first
+		 * branch, group-aware OR expressions should ideally be wrapped at
+		 * the group boundary. To support A or B cleanly without backtracking,
+		 * see ncap_ncode_compile() entry below.
+		 */
+	}
 }
 
 static void
@@ -923,40 +959,6 @@ ncap_ncode_parse_primitive(ncap_parser_t *p)
 	}
 }
 
-static void
-ncap_ncode_parse_and_expr(ncap_parser_t *p)
-{
-	ncap_ncode_parse_primitive(p);
-	while (!p->failed && p->cur.type == TOK_AND) {
-		if (p->in_group) {
-			ncap_ncode_parse_err(p,
-					"'and' inside 'or' group is not supported by flat n-code groups");
-			return;
-		}
-		ncap_ncode_next_token(p);
-		ncap_ncode_parse_primitive(p);
-	}
-}
-
-static void
-ncap_ncode_parse_or_expr(ncap_parser_t p)
-{
-	ncap_ncode_parse_and_expr(p);
-	if (!p->failed && p->cur.type == TOK_OR) {
-		if (p->in_group) {
-			ncap_ncode_parse_err(p, "nested 'or' groups are not supported");
-			return;
-		}
-		/*
-		 * Note: The first branch has already emitted 1 fragment into ctx.
-		 * Because ncap_ncgen_group() snapshots nc_jmp_it before the first
-		 * branch, group-aware OR expressions should ideally be wrapped at
-		 * the group boundary. To support A or B cleanly without backtracking,
-		 * see ncap_ncode_compile() entry below.
-		 */
-	}
-}
-
 /*
  • Top-level helper: compiles a pcap-like filter string into n->ncode.
  • Returns 0 on success, -1 on error (with details in n->errbuf).
@@ -1028,6 +1030,97 @@ ncap_ncode_compile(ncap_t *n, const char *expr)
 	}
 	code = ncap_ncgen_complete(p.ctx, &sz);
 	n->ncode.nbf_insns = code;
-	n->ncode.nbf_len = sz / sizeof(uint32_t);
+	n->ncode.nbf_len = (sz / sizeof(uint32_t));
 	return 0;
 }
+
+#ifdef notyet
+static int
+ncap_ncode_compile1(ncap_t *n, ncap_ctx_t *ctx, struct nbpf_program *program, ncap_parser_t *p, const char *expr)
+{
+	void *code;
+	size_t sz;
+
+	p = (ncap_parser_t *)zalloc(sizeof(*p));
+	if (p == NULL) {
+		return (-1);
+	}
+	memset(p, 0, sizeof(*p));
+	p->ncap = n;
+	p->ctx = ctx;
+	p->src = expr;
+	ncap_ncode_next_token(p);
+	if (p->cur.type == TOK_EOF) {
+		/* Empty filter: match everything (just RET 0x0) */
+		code = ncap_ncgen_complete(ctx, &sz);
+		program->nbf_insns = code;
+		program->nbf_len = (sz / sizeof(uint32_t));
+		return (0);
+	}
+	while (!p->failed && p->cur.type != TOK_EOF) {
+		/* Handle parenthesized OR group: (prim1 or prim2 or ...) */
+		if (p->cur.type == TOK_LPAREN) {
+			ncap_ncode_next_token(p);
+			ncap_ncgen_group(ctx);
+			p->in_group = true;
+			ncap_ncode_parse_primitive(p);
+			while (!p->failed && p->cur.type == TOK_OR) {
+				ncap_ncode_next_token(p);
+				ncap_ncode_parse_primitive(p);
+			}
+			if (!p->failed && p->cur.type != TOK_RPAREN) {
+				ncap_ncode_parse_err(p, "expected ')' at end of group, got '%s'",
+						p->cur.text);
+			}
+			if (!p->failed) {
+				ncap_ncode_next_token(p);
+				ncap_ncgen_endgroup(ctx);
+				p->in_group = false;
+			}
+		} else {
+			ncap_ncode_parse_primitive(p);
+		}
+		if (p->failed || p->cur.type == TOK_EOF) {
+			break;
+		}
+		if (p->cur.type == TOK_AND) {
+			ncap_ncode_next_token(p);
+			if (p->cur.type == TOK_EOF) {
+				ncap_ncode_parse_err(p, "trailing 'and'");
+				break;
+			}
+		} else {
+			ncap_ncode_parse_err(p, "expected 'and' or end of expression, got '%s'",
+					p->cur.text);
+			break;
+		}
+	}
+	if (p->failed) {
+		if (p->in_group) {
+			ncap_ncgen_endgroup(ctx);
+		}
+		/* Clean up ctx on failure */
+		code = ncap_ncgen_complete(ctx, &sz);
+		free(code);
+		return (-1);
+	}
+	code = ncap_ncgen_complete(ctx, &sz);
+	program->nbf_insns = code;
+	program->nbf_len = (sz / sizeof(uint32_t));
+	return (0);
+}
+
+int
+ncap_ncode_compile(ncap_t *n, const char *expr)
+{
+	ncap_parser_t p = NULL;
+	ncap_ctx_t *ctx = ncap_ncgen_create();
+	int error;
+
+	error = ncap_ncode_compile1(n, ctx, &n->ncode, &p, expr);
+	if (error != 0) {
+		return (error);
+	}
+	return (0);
+}
+#endif

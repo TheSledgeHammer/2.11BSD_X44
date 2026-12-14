@@ -28,10 +28,192 @@
  *	@(#)ncap_nbpf.c 1.0 	18/11/26
  */
 
+#include <sys/file.h>
+#include <sys/ioctl.h>
+
+#include <net/bpf.h>
+
 #include <net/nbpf/nbpf.h>
+#include <net/nbpf/nbpfdesc.h>
+
+#include <errno.h>
+#include <stdarg.h>
+#include <stdbool.h>
 
 #include "ncap.h"
-#include "ncap_var.h"
+
+void
+ncap_close(ncap_t *n)
+{
+	if (n != NULL) {
+		if (n->use_nbpf > 0) {
+			(void)bpf_disable_nbpf(n);
+		}
+		ncap_close_bpf(n);
+		ncap_freecode(n);
+		free(n);
+	}
+}
+
+ncap_t *
+ncap_open_dead(void)
+{
+	ncap_t *n;
+
+	n = (ncap_t *)zalloc(sizeof(*n));
+	if (n == NULL) {
+		return (NULL);
+	}
+	memset(n, 0, sizeof(*n));
+	return (n);
+}
+
+
+int __NCAP_MAX_BUFSIZE = (4*1024*1024);
+
+ncap_t *
+ncap_open_live(const char *ifname, char *errbuf)
+{
+	int fd;
+	struct ifreq ifr;
+	u_int v;
+	ncap_t *n;
+
+	if (ifname == NULL || *ifname == '\0') {
+		if (errbuf != NULL) {
+			(void)snprintf(errbuf, NCAP_ERRBUF_SIZE,
+			    "ncap_open_live: missing interface name");
+		}
+		errno = EINVAL;
+		return (NULL);
+	}
+
+	n = (ncap_t *)zalloc(sizeof(*n));
+	if (n == NULL) {
+		(void)snprintf(errbuf, NCAP_ERRBUF_SIZE, "malloc: %s",
+		    ncap_strerror(errno));
+		return (NULL);
+	}
+
+	memset(n, 0, sizeof(*n));
+	fd = ncap_open_bpf(n, errbuf);
+	if (fd < 0) {
+		if (errbuf != NULL) {
+			(void)snprintf(errbuf, NCAP_ERRBUF_SIZE,
+			    "open bpf: %s", ncap_strerror(errno));
+		}
+		return (NULL);
+	}
+	n->fd = fd;
+
+	for (v = __NCAP_MAX_BUFSIZE; v != 0; v >>= 1) {
+		(void)ioctl(fd, BIOCSNBLEN, (caddr_t)&v);
+
+		/* Bind the BPF descriptor to the network interface */
+		memset(&ifr, 0, sizeof(ifr));
+		if (strlcpy(ifr.ifr_name, ifname, sizeof(ifr.ifr_name))
+				>= sizeof(ifr.ifr_name)) {
+			if (errbuf != NULL) {
+				(void)snprintf(errbuf, NCAP_ERRBUF_SIZE,
+				    "interface name '%s' too long", ifname);
+			}
+			errno = ENAMETOOLONG;
+			goto bad;
+		}
+
+		if (ioctl(fd, BIOCSETIF, (caddr_t)&ifr) < 0) {
+			if (errbuf != NULL) {
+				(void)snprintf(errbuf, NCAP_ERRBUF_SIZE,
+				    "BIOCSETIF (%s): %s", ifname,
+				    ncap_strerror(errno));
+			}
+			goto bad;
+		}
+	}
+
+	if (v == 0) {
+		snprintf(errbuf, NCAP_ERRBUF_SIZE,
+			 "BIOCSNBLEN: %s: No buffer size worked", ifname);
+		goto bad;
+	}
+
+	if (ioctl(fd, BIOCGNBLEN, (caddr_t)&v) < 0) {
+		(void)snprintf(errbuf, NCAP_ERRBUF_SIZE, "BIOCGNBLEN: %s",
+		    ncap_strerror(errno));
+		goto bad;
+	}
+
+	n->bufsize = v;
+	n->buffer = (u_char *)zalloc(n->bufsize);
+	if (n->buffer == NULL) {
+		(void)snprintf(errbuf, NCAP_ERRBUF_SIZE, "malloc: %s",
+				ncap_strerror(errno));
+		goto bad;
+	}
+
+	if (n->use_nbpf <= 0) {
+		if (bpf_enable_nbpf(n) != 0) {
+			(void)snprintf(errbuf, NCAP_ERRBUF_SIZE, "nbpf could not be enabled: %s",
+					ncap_strerror(errno));
+			goto bad;
+		}
+	}
+
+	return (n);
+
+bad:
+	(void)close(fd);
+	free(n);
+	return (NULL);
+}
+
+static void
+ncap_freecode_nbpf(struct nbpf_program *program)
+{
+	program->nbf_len = 0;
+	if (program->nbf_insns != NULL) {
+		free((void *)program->nbf_insns);
+		program->nbf_insns = NULL;
+	}
+}
+
+static int
+ncap_setfilter_nbpf(ncap_t *n, struct nbpf_program *fp)
+{
+	int error;
+
+	if (n == NULL || fp == NULL) {
+		if (n != NULL) {
+			(void)snprintf(n->errbuf, NCAP_ERRBUF_SIZE,
+			    "ncap_setfilter: empty n-code program");
+			ncap_freecode_nbpf(&n->ncode);
+		}
+		errno = EINVAL;
+		return (-1);
+	}
+
+	error = ioctl(n->fd, BIOCSETNF, (caddr_t)fp);
+	if (error < 0) {
+		(void)snprintf(n->errbuf, NCAP_ERRBUF_SIZE,
+		    "BIOCSETNF: %s", ncap_strerror(errno));
+		return (error);
+	}
+	return (0);
+}
+
+void
+ncap_freecode(ncap_t *n)
+{
+	if (n != NULL) {
+		ncap_freecode_nbpf(&n->ncode);
+	}
+}
+
+int
+ncap_setfilter(ncap_t *n)
+{
+	return (ncap_setfilter_nbpf(n, &n->ncode));
+}
 
 static bool
 parse_table_entry(const char *str, int *alen, nbpf_addr_t *addr, nbpf_netmask_t *mask)
@@ -92,7 +274,7 @@ ncap_table_load_file(ncap_t *n, ncap_table_t *t, const char *path)
 	fp = fopen(path, "r");
 	if (fp == NULL) {
 		snprintf(n->errbuf, NCAP_ERRBUF_SIZE, "%s: %s",
-		    path, strerror(errno));
+		    path, ncap_strerror(errno));
 		return (-1);
 	}
 
@@ -210,7 +392,7 @@ ncap_table_load_config(ncap_t *n, const char *path)
 	fp = fopen(path, "r");
 	if (fp == NULL) {
 		snprintf(n->errbuf, NCAP_ERRBUF_SIZE, "%s: %s",
-		    path, strerror(errno));
+		    path, ncap_strerror(errno));
 		return (-1);
 	}
 
