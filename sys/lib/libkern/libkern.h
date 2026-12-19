@@ -306,10 +306,14 @@ uint64_t 	fletcher64(const uint8_t *, size_t);
 
 /* Hash Functions */
 uint32_t 	prospector32(uint32_t);
+uint64_t	prospector64(uint64_t);
 uint32_t 	lowbias32(uint32_t);
+uint64_t 	lowbias64(uint64_t);
 uint32_t 	triple32(uint32_t);
+uint64_t 	triple64(uint64_t);
+uint64_t 	splitmix64(uint64_t);
 uint32_t 	murmur3_32_hash(const void *, size_t, uint32_t);
 uint32_t 	murmur3_32_hash32(const uint32_t *, size_t, uint32_t);
 
-uint32_t 	enhanced_double_hash(uint32_t, int);
+//uint32_t 	enhanced_double_hash(uint32_t, int);
 #endif /* _LIB_LIBKERN_LIBKERN_H_ */

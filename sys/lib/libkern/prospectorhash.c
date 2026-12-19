@@ -44,6 +44,19 @@ prospector32(uint32_t x)
     return (x);
 }
 
+uint64_t
+prospector64(uint64_t x)
+{
+    uint32_t lo = (uint32_t)x;
+    uint32_t hi = (uint32_t)(x >> 32);
+
+    lo = prospector32(lo);
+    hi ^= lo;
+    hi = prospector32(hi);
+    lo ^= hi;
+    return (((uint64_t)hi << 32) | lo);
+}
+
 /*
  * lowbias32
  * exact bias: 0.10734781817103507
@@ -57,6 +70,19 @@ lowbias32(uint32_t x)
     x *= UINT32_C(0xf35a2d97);
     x ^= x >> 15;
     return (x);
+}
+
+uint64_t
+lowbias64(uint64_t x)
+{
+    uint32_t lo = (uint32_t)x;
+    uint32_t hi = (uint32_t)(x >> 32);
+
+    lo = lowbias32(lo);
+    hi ^= lo;
+    hi = lowbias32(hi);
+    lo ^= hi;
+    return (((uint64_t)hi << 32) | lo);
 }
 
 /*
@@ -74,4 +100,17 @@ triple32(uint32_t x)
     x *= UINT32_C(0x31848bab);
     x ^= x >> 14;
     return (x);
+}
+
+uint64_t
+triple64(uint64_t x)
+{
+    uint32_t lo = (uint32_t)x;
+    uint32_t hi = (uint32_t)(x >> 32);
+
+    lo = triple32(lo);
+    hi ^= lo;
+    hi = triple32(hi);
+    lo ^= hi;
+    return (((uint64_t)hi << 32) | lo);
 }
