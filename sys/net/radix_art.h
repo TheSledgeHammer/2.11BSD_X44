@@ -77,10 +77,14 @@
  */
 
 #ifdef _KERNEL
-#define ART_BITLEN	8	/* XXX pool allocator limit, don't increase */
+#define ART_BITLEN	8	/* bitlen of 4 or 8 recommended */
+/*
+ * For NetBSD/OpenBSD pool allocator: Use Bitlen of 4.
+ *  XXX pool allocator limit, don't increase
+ */
 
+/* Must be defined if ART_BITLEN is 8. */
 #define ART_BITLEN_CONSTANT
-
 #ifdef ART_BITLEN_CONSTANT /*def ART_BITLEN_CONSTANT*/
 #define art_bitlen(t)		ART_BITLEN
 #else
