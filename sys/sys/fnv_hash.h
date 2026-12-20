@@ -15,8 +15,16 @@
 typedef u_int32_t Fnv32_t;
 typedef u_int64_t Fnv64_t;
 
-#define FNV1_32_INIT ((Fnv32_t) 33554467UL)
-#define FNV1_64_INIT ((Fnv64_t) 0xcbf29ce484222325ULL)
+/* 
+ * Define USE_FBSD_FNV1_32_INIT 
+ * for FreeBSD fnv1 32-bit compatability.
+ */
+#ifdef USE_FBSD_FNV1_32_INIT
+#define FNV1_32_INIT  ((Fnv32_t) 33554467UL) /* FreeBSD Historical */
+#else
+#define FNV1_32_INIT ((Fnv32_t) 0x811c9dc5UL) /* Standard */
+#endif /* USE_FBSD_FNV1_32_INIT */
+#define FNV1_64_INIT  ((Fnv64_t) 0xcbf29ce484222325ULL)
 
 #define FNV_32_PRIME ((Fnv32_t) 0x01000193UL)
 #define FNV_64_PRIME ((Fnv64_t) 0x100000001b3ULL)
@@ -63,7 +71,7 @@ static __inline Fnv64_t
 fnv_64_str(const char *str, Fnv64_t hval)
 {
 	const u_int8_t *s = (const u_int8_t *)str;
-	uregister_t c;		 /* 32 bit on i386, 64 bit on alpha */
+	Fnv64_t c;		 /* 32 bit on i386, 64 bit on alpha */
 
 	while ((c = *s++) != 0) {
 		hval *= FNV_64_PRIME;
@@ -114,7 +122,7 @@ static __inline Fnv64_t
 fnva_64_str(const char *str, Fnv64_t hval)
 {
 	const u_int8_t *s = (const u_int8_t *)str;
-	uregister_t c;		 /* 32 bit on i386, 64 bit on alpha */
+	Fnv64_t c;		 /* 32 bit on i386, 64 bit on alpha */
 
 	while ((c = *s++) != 0) {
 		hval ^= c;

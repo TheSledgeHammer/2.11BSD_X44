@@ -223,6 +223,9 @@ static int art_insert(u_int8_t *, int, struct art_table *, void *);
 static int art_gc(u_int8_t *, int, int, struct art_table *, struct art_table *, artidx_t);
 static int art_delete(u_int8_t *, int, struct art_table *, void *);
 static int art_prefixlen(void *, struct radix_node_head *);
+#ifdef RADIX_MPATH
+static int art_replace(u_int8_t *, int, struct art_table *, void *, void *);
+#endif
 
 #if defined(RADIX_ART_TRACE) || defined(RADIX_ART_TEST)
 static void
@@ -807,14 +810,36 @@ art_prefixlen(void *m_arg, struct radix_node_head *head)
 		prefixlen += 8;
 	}
 	switch (*cp) {
-	case 0x80: prefixlen += 1; cp++; break;
-	case 0xc0: prefixlen += 2; cp++; break;
-	case 0xe0: prefixlen += 3; cp++; break;
-	case 0xf0: prefixlen += 4; cp++; break;
-	case 0xf8: prefixlen += 5; cp++; break;
-	case 0xfc: prefixlen += 6; cp++; break;
-	case 0xfe: prefixlen += 7; cp++; break;
-	case 0x00: break;
+	case 0x80:
+		prefixlen += 1;
+		cp++;
+		break;
+	case 0xc0:
+		prefixlen += 2;
+		cp++;
+		break;
+	case 0xe0:
+		prefixlen += 3;
+		cp++;
+		break;
+	case 0xf0:
+		prefixlen += 4;
+		cp++;
+		break;
+	case 0xf8:
+		prefixlen += 5;
+		cp++;
+		break;
+	case 0xfc:
+		prefixlen += 6;
+		cp++;
+		break;
+	case 0xfe:
+		prefixlen += 7;
+		cp++;
+		break;
+	case 0x00:
+		break;
 	default:
 		return -1;
 	}
@@ -825,6 +850,58 @@ art_prefixlen(void *m_arg, struct radix_node_head *head)
 
 	return prefixlen;
 }
+
+#ifdef RADIX_MPATH
+static int
+art_replace(u_int8_t *p, int prefixlen, struct art_table *t, void *o, void *n)
+{
+	artidx_t v;
+	struct art_table *child;
+	int offset = 0;
+
+again:
+	v = art_offset(p, offset, prefixlen, t);
+	if (prefixlen == 0) {
+		if (art_asradix(t, ART_BASEIDX) != o) {
+			return -1;
+		}
+		art_setradix(t, ART_BASEIDX, n);
+		return 0;
+	} else if (prefixlen > art_bitlen(t)) {
+		if (art_type(t, v) != ART_TABLE) {
+			return -1;
+		}
+		offset += art_bitlen(t);
+		prefixlen -= art_bitlen(t);
+		t = art_astable(t, v);
+		goto again;
+	}
+
+	if (art_leaf(t, v)) {
+		switch (art_type(t, v)) {
+		case ART_TABLE:
+			child = art_astable(t, v);
+			if (art_asradix(child, ART_BASEIDX) != o) {
+				return -1;
+			}
+			art_setradix(child, ART_BASEIDX, n);
+			break;
+		case ART_RADIX:
+			if (art_asradix(t, v) != o) {
+				return -1;
+			}
+			art_setradix(t, v, n);
+			break;
+		}
+	} else {
+		if (art_type(t, v) != ART_RADIX || art_asradix(t, v) != o) {
+			return -1;
+		}
+		art_change(t, v, o, n);
+	}
+	return 0;
+}
+#endif
 
 struct radix_node *
 rn_art_lookup(void *v_arg, void *m_arg, struct radix_node_head *head)
@@ -910,6 +987,10 @@ rn_art_addroute(void *v_arg, void *n_arg, struct radix_node_head *head,
 	u_int8_t *p;
 	int prefixlen;
 	struct radix_node *rn;
+#ifdef RADIX_MPATH
+	struct radix_node *parent;
+	short bitoff;
+#endif
 
 	/* reject non-continuous netmask */
 	if (n_arg && art_prefixlen(n_arg, head) < 0)
@@ -918,6 +999,15 @@ rn_art_addroute(void *v_arg, void *n_arg, struct radix_node_head *head,
 	rn = rn_addroute(v_arg, n_arg, head, treenodes);
 	if (!rn)
 		return rn;
+
+#ifdef RADIX_MPATH
+	parent = rn->rn_p;
+	bitoff = parent->rn_b;
+	if (rn_mpath_capable(head) && (parent != NULL) && (bitoff < 0)
+			&& (parent->rn_dupedkey == rn) && (parent->rn_mask == rn->rn_mask)) {
+		return rn;
+	}
+#endif
 
 	if (rn->rn_b < 0) {
 		v_arg = rn->rn_key;
@@ -947,7 +1037,7 @@ rn_art_addroute(void *v_arg, void *n_arg, struct radix_node_head *head,
 	{
 		p = (u_int8_t *)v_arg;
 		if (art_insert(p + head->rnh_treetop->rn_off, prefixlen,
-		    ((struct art_node_head *)head)->art_top, treenodes) != 0) {
+		    ((struct art_node_head *)head)->art_top, rn) != 0) {
 			printf("ART routing table reached limit\n");
 		}
 	}
@@ -956,14 +1046,17 @@ rn_art_addroute(void *v_arg, void *n_arg, struct radix_node_head *head,
 }
 
 struct radix_node *
-rn_art_delete(void *v_arg, void *netmask_arg, struct radix_node_head *head)
+rn_art_delete_mpath(void *v_arg, void *netmask_arg, struct radix_node_head *head, struct radix_node *target)
 {
     struct radix_node *rn;
 	u_int8_t *p;
 	int prefixlen;
 
+#ifdef RADIX_MPATH
+	rn = rn_delete_mpath(v_arg, netmask_arg, head, target);
+#else
 	rn = rn_delete(v_arg, netmask_arg, head);
-
+#endif
 	if (rn) {
 		/*
 		 * if we got the leaf, use it to find the prefix we've
@@ -978,10 +1071,28 @@ rn_art_delete(void *v_arg, void *netmask_arg, struct radix_node_head *head)
 			prefixlen = art_prefixlen(netmask_arg, head);
 			if (prefixlen < 0)
 				return rn;
-		} else
+		} else if (head->rnh_addrsize) {
+			prefixlen = head->rnh_addrsize * 8;
+		} else {
 			prefixlen = -1;
+		}
 
 		p = (u_int8_t *)v_arg;
+#ifdef RADIX_MPATH
+		if (rn_mpath_capable(head)) {
+			if ((rn->rn_dupedkey != NULL) &&
+					(rn->rn_dupedkey->rn_mask == rn->rn_mask)) {
+				(void)art_replace(p + head->rnh_treetop->rn_off,
+						prefixlen, ((struct art_node_head *)head)->art_top,
+						rn, rn->rn_dupedkey);
+				return rn;
+			}
+
+			if (rn_lookup(v_arg, netmask_arg, head) != NULL) {
+				return rn;
+			}
+		}
+#endif
 		if (art_delete(p + head->rnh_treetop->rn_off, prefixlen,
 		    ((struct art_node_head *)head)->art_top, rn) != 0) {
 #ifndef RADIX_ART_TRACE
@@ -996,6 +1107,12 @@ rn_art_delete(void *v_arg, void *netmask_arg, struct radix_node_head *head)
 	}
 
 	return rn;
+}
+
+struct radix_node *
+rn_art_delete(void *v_arg, void *netmask_arg, struct radix_node_head *head)
+{
+	return rn_art_delete_mpath(v_arg, netmask_arg, head, NULL);
 }
 
 /* XXX should be integrated into struct domain */
@@ -1031,9 +1148,15 @@ rn_art_inithead(void **head, int off)
 	if (!ret)
 		return ret;
 
+#ifdef RADIX_MPATH
+	rnh->art_radix_head.rnh_multipath = 1;
+	rn_mpath_initjitter(); /* sets hashjitter = arc4random(); */
+#endif /* RADIX_MPATH */
+
 	/* override */
 	rnh->art_radix_head.rnh_addaddr = rn_art_addroute;
 	rnh->art_radix_head.rnh_deladdr = rn_art_delete;
+	rnh->art_radix_head.rnh_deladdr_mpath = rn_art_delete_mpath;
 	rnh->art_radix_head.rnh_lookup = rn_art_lookup;
 	rnh->art_radix_head.rnh_matchaddr = rn_art_match;
 

@@ -44,7 +44,8 @@ struct route;
 struct rtentry;
 struct sockaddr;
 
-void rtalloc_mpath(struct route *, int);
+void rn_mpath_initjitter(void),
+	 rtalloc_mpath(struct route *, int);
 
 int
 	 rn_mpath_capable(struct radix_node_head *),

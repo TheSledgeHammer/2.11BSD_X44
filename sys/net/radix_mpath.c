@@ -56,9 +56,14 @@
  */
 static u_int32_t hashjitter;
 
+int
+rn_mpath_capable(struct radix_node_head *rnh)
+{
+	return rnh->rnh_multipath;
+}
+
 struct radix_node *
-rn_mpath_next(rn)
-	struct radix_node *rn;
+rn_mpath_next(struct radix_node *rn)
 {
 	struct radix_node *next;
 
@@ -74,8 +79,7 @@ rn_mpath_next(rn)
 }
 
 int
-rn_mpath_count(rn)
-	struct radix_node *rn;
+rn_mpath_count(struct radix_node *rn)
 {
 	int i;
 
@@ -87,9 +91,7 @@ rn_mpath_count(rn)
 }
 
 struct rtentry *
-rt_mpath_matchgate(rt, gate)
-	struct rtentry *rt;
-	struct sockaddr *gate;
+rt_mpath_matchgate(struct rtentry *rt, struct sockaddr *gate)
 {
 	struct radix_node *rn;
 
@@ -116,10 +118,7 @@ rt_mpath_matchgate(rt, gate)
  * check if we have the same key/mask/gateway on the table already.
  */
 int
-rt_mpath_conflict(rnh, rt, netmask)
-	struct radix_node_head *rnh;
-	struct rtentry *rt;
-	struct sockaddr *netmask;
+rt_mpath_conflict(struct radix_node_head *rnh, struct rtentry *rt, struct sockaddr *netmask)
 {
 	struct radix_node *rn, *rn1;
 	struct rtentry *rt1;
@@ -217,9 +216,7 @@ rt_mpath_conflict(rnh, rt, netmask)
 }
 
 void
-rtalloc_mpath(ro, hash)
-	struct route *ro;
-	int hash;
+rtalloc_mpath(struct route *ro, int hash)
 {
 	struct radix_node *rn0, *rn;
 	int n;
@@ -260,14 +257,18 @@ rtalloc_mpath(ro, hash)
 	ro->ro_rt->rt_refcnt++;
 }
 
+void
+rn_mpath_initjitter(void)
+{
+	hashjitter = arc4random();
+}
+
 int
-rn_mpath_inithead(head, off)
-	void **head;
-	int off;
+rn_mpath_inithead(void **head, int off)
 {
 	struct radix_node_head *rnh;
 
-	hashjitter = arc4random();
+	rn_mpath_initjitter();
 	if (rnh_inithead(head, off) == 1) {
 		rnh = (struct radix_node_head *)*head;
 		rnh->rnh_multipath = 1;

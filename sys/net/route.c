@@ -622,6 +622,8 @@ rt_getifa(info)
 	return (error);
 }
 
+
+
 int
 rtrequest1(req, info, ret_nrt)
 	int req;
@@ -659,8 +661,12 @@ rtrequest1(req, info, ret_nrt)
 		if (rn_mpath_capable(rnh)) {
 			rt = rt_mpath_matchgate(rt, gateway);
 			rn = (struct radix_node *)rt;
-			if (!rt)
+			if (!rt) {
 				senderr(ESRCH);
+			}
+			if ((rn = rnh->rnh_deladdr_mpath(dst, netmask, rnh, rn)) == 0) {
+				senderr(ESRCH);
+			}
 		}
 #endif
 		if ((rt->rt_flags & RTF_CLONING) != 0) {
@@ -1185,7 +1191,7 @@ rt_add_cache(rt, func)
 }
 
 static void
-rt_draincache()
+rt_draincache(void)
 {
 	int s, again = 0;
 	struct rttimer *r, *r_next;

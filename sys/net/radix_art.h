@@ -77,9 +77,11 @@
  */
 
 #ifdef _KERNEL
-#define ART_BITLEN	4	/* XXX pool allocator limit, don't increase */
-/*#define ART_BITLEN_CONSTANT*/
-#if 0 /*def ART_BITLEN_CONSTANT*/
+#define ART_BITLEN	8	/* XXX pool allocator limit, don't increase */
+
+#define ART_BITLEN_CONSTANT
+
+#ifdef ART_BITLEN_CONSTANT /*def ART_BITLEN_CONSTANT*/
 #define art_bitlen(t)		ART_BITLEN
 #else
 #define art_bitlen(t)		((t)->art_bitlen)
@@ -87,7 +89,7 @@
 #endif
 
 struct art_table {
-#if 1 /*ndef ART_BITLEN_CONSTANT*/
+#ifndef ART_BITLEN_CONSTANT /*ndef ART_BITLEN_CONSTANT*/
 	int art_bitoffset;	/* bit offset on the left */
 	int art_bitlen;		/* bit length suppored by the table */
 #endif
@@ -142,6 +144,7 @@ int	 rn_art_inithead(void **, int);
 
 struct radix_node
 	 *rn_art_addroute(void *, void *, struct radix_node_head *, struct radix_node [2]),
+	 *rn_art_delete_mpath(void *, void *, struct radix_node_head *, struct radix_node *),
 	 *rn_art_delete(void *, void *, struct radix_node_head *),
 	 *rn_art_insert(void *, struct radix_node_head *, int *, struct radix_node [2]),
 	 *rn_art_lookup(void *, void *, struct radix_node_head *),
