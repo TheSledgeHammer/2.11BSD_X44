@@ -55,8 +55,11 @@ int
 
 struct radix_node
 	 *rn_mpath_lookup(void *, void *, struct radix_node_head *),
-	 *rt_mpath_matchgate(struct rtentry *, struct sockaddr *),
 	 *rn_mpath_next(struct radix_node *);
+
+struct rtentry 
+     *rt_mpath_matchgate(struct rtentry *, struct sockaddr *);
+
 #endif /* _KERNEL */
 
 #endif /* _NET_RADIX_MPATH_H_ */

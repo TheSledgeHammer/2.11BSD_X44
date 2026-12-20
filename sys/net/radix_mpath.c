@@ -33,6 +33,7 @@
  * PROPERTIES.
  */
 
+#include <sys/cdefs.h>
 
 #include "opt_radix.h"
 
@@ -47,7 +48,8 @@
 #include <net/radix_mpath.h>
 #include <net/route.h>
 
-#ifdef NRND > 0
+#include "rnd.h"
+#if NRND > 0
 #include <dev/disk/rnd/rnd.h>
 #endif
 
