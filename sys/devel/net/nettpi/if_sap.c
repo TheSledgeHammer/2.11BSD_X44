@@ -146,6 +146,7 @@ static void sap_set_mask(uint32_t *, long, int, int, int);
 static void sap_set_id(uint32_t *, long, int, int);
 static uint32_t sap_get_mask(long, int, int, int);
 static uint32_t sap_get_id(long, int, int);
+static bool_t sap_check(uint32_t, uint32_t, long, int, int);
 static int sockaddr_sap_compare_type(const struct sockaddr_sap *, const struct sockaddr_sap *);
 static int sockaddr_sap_compare_subnet(const struct sockaddr_sap *, const struct sockaddr_sap *);
 static int sockaddr_sap_compare_subtran(const struct sockaddr_sap *, const struct sockaddr_sap *);
@@ -844,8 +845,6 @@ sap_get_id(long val, int min, int max)
 	sap_set_id(&id, val, min, max);
 	return (id);
 }
-
-static bool_t sap_check(uint32_t, uint32_t, long, int, int);
 
 static bool_t
 sap_check(uint32_t mask, uint32_t id, long val, int min, int max)
