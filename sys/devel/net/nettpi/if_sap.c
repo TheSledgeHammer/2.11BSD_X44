@@ -26,10 +26,16 @@
  * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <sys/cdefs.h>
+
+#include <sys/param.h>
+#include <sys/systm.h>
 #include <sys/errno.h>
 #include <sys/malloc.h>
+#include <sys/fnv_hash.h>
 #include <sys/socket.h>
 #include <sys/socketvar.h>
+#include <sys/stddef.h>
 #include <sys/queue.h>
 
 #include <net/radix.h>
@@ -121,16 +127,75 @@ static struct sap_select sap_table[] = {
 				.ss_subtran = { SAP_SUBTRAN_SNA },
 				.ss_class = { SAP_CLASS_CLNS },
 		},
+		/* 9 - AF_MPLS */
+		{
+				.ss_sid = SAP_SID_MPLS,
+				.ss_af = AF_MPLS,
+				.ss_type = { SAP_TYPE_SMPLS },
+				.ss_subnet = { SAP_SUBNET_MPLS },
+				.ss_subtran = { SAP_SUBTRAN_MPLS },
+				.ss_class = { SAP_CLASS_CONS, SAP_CLASS_CLNS },
+		},
 };
 
-#define SAPHASH(table, type, subnet, subtran, class) \
-	&(tree)->st_hashtbl[sap_hash((type), (subnet), (subtran), (class), SAPLEN)]
+static struct radix_node_head *sap_radix_node_head(struct sap_tree *, int);
+static struct radix_node *sap_radix_node_matchaddr(struct sap_tree *, struct sockaddr_sap *, int);
+static struct sap_node *sap_hash_lookup(struct sap_tree *, long, long, long, int, int);
+static void sap_apply_proto(struct sap_node *, long, long, long, int);
+static void sap_set_mask(uint32_t *, long, int, int, int);
+static void sap_set_id(uint32_t *, long, int, int);
+static uint32_t sap_get_mask(long, int, int, int);
+static uint32_t sap_get_id(long, int, int);
+static int sockaddr_sap_compare_type(const struct sockaddr_sap *, const struct sockaddr_sap *);
+static int sockaddr_sap_compare_subnet(const struct sockaddr_sap *, const struct sockaddr_sap *);
+static int sockaddr_sap_compare_subtran(const struct sockaddr_sap *, const struct sockaddr_sap *);
+static int sockaddr_sap_compare_class(const struct sockaddr_sap *, const struct sockaddr_sap *);
+static int sap_addr_compare_addr(const struct sap_addr *, const struct sap_addr *);
+static int sap_addr_compare_addrlen(const struct sap_addr *, const struct sap_addr *);
+static struct sap_select *sap_selector_create(int);
+static void sap_select_selector_setup(void);
+static int sap_select_compare_sid(struct sap_select *, struct sap_select *);
+static int sap_select_compare_af(struct sap_select *, struct sap_select *);
+static int sap_select_compare_selector(struct sap_select *, struct sap_select *);
+static uint32_t sap_hash(long, long, long, int);
+static uint32_t fnv1a_triple32(const void *, size_t);
 
-void
+/* Hash bucket on (type, sid) so nodes with multiple subnet/subtran/class bits
+ * remain discoverable in a single bucket without re-linking st_hash. */
+#define SAPHASH(tree, type, sid) \
+	(&(tree)->st_hashtbl[(sap_get_id((type), SAP_TYPE_UNKNOWN, SAP_TYPE_MAX) ^ \
+	    (uint32_t)(sid)) & (tree)->st_hash])
+
+struct sap_tree *
+sap_default_tree(void)
+{
+	return (&sap_radix_tree);
+}
+
+int
 sap_init(struct sap_tree *tree)
 {
-	tree = &sap_radix_tree;
+	int sid, off;
+
+	if (tree == NULL) {
+		tree = &sap_radix_tree;
+	}
+
+	bzero(tree, sizeof(*tree));
+	LIST_INIT(&tree->st_endpoints);
+
 	tree->st_hashtbl = hashinit(SAPLEN, M_IFSAP, &tree->st_hash);
+	if (tree->st_hashtbl == NULL) {
+		return (ENOMEM);
+	}
+
+	off = offsetof(struct sockaddr_sap, sasap_type) * NBBY;
+	for (sid = 0; sid < SAP_RADIX_MAX; sid++) {
+		if (!rn_inithead((void **)&tree->st_tree[sid], off)) {
+			return (ENOMEM);
+		}
+	}
+	return (0);
 }
 
 int
@@ -184,6 +249,9 @@ sap_type_select(long type)
 	case SAP_TYPE_SSNA:
 		select = SAP_TYPE_SSNA;
 		break;
+	case SAP_TYPE_SMPLS:
+		select = SAP_TYPE_SMPLS;
+		break;
 	case SAP_TYPE_UNKNOWN:
 		/* FALLTHROUGH */
 	default:
@@ -234,6 +302,9 @@ sap_subnet_select(long subnet)
 		break;
 	case SAP_SUBNET_SNA:
 		select = SAP_SUBNET_SNA;
+		break;
+	case SAP_SUBNET_MPLS:
+		select = SAP_SUBNET_MPLS;
 		break;
 	case SAP_SUBNET_UNKNOWN:
 		/* FALLTHROUGH */
@@ -286,6 +357,9 @@ sap_subtran_select(long subtran)
 	case SAP_SUBTRAN_SNA:
 		select = SAP_SUBTRAN_SNA;
 		break;
+	case SAP_SUBTRAN_MPLS:
+		select = SAP_SUBTRAN_MPLS;
+		break;
 	case SAP_SUBTRAN_UNKNOWN:
 		/* FALLTHROUGH */
 	default:
@@ -295,40 +369,408 @@ sap_subtran_select(long subtran)
 	return (select);
 }
 
-void
-sap_type(struct sockaddr_sap *sasap, long type)
+/*
+ * Parent sap_endpoint management
+ */
+
+/*
+ * Allocate and register a logical multi-AF SAP endpoint.
+ */
+struct sap_endpoint *
+sap_endpoint_create(struct sap_tree *tree, uint32_t ep_id, struct socket *so, void *priv)
 {
-	if (sasap == NULL) {
+	struct sap_endpoint *ep;
+
+	if (tree == NULL) {
+		tree = &sap_radix_tree;
+	}
+
+	MALLOC(ep, struct sap_endpoint *, sizeof(*ep), M_IFSAP, M_WAITOK | M_ZERO);
+	TAILQ_INIT(&ep->se_nodes);
+	ep->se_id = ep_id;
+	ep->se_so = so;
+	ep->se_priv = priv;
+
+	LIST_INSERT_HEAD(&tree->st_endpoints, ep, se_list);
+	return (ep);
+}
+
+/*
+ * Attach a new address family binding (e.g., AF_INET, AF_INET6, AF_ISO, AF_CCITT)
+ * to an existing logical sap_endpoint. Allocates a dedicated child sap_node and
+ * inserts it into the corresponding per-SID radix tree.
+ */
+int
+sap_endpoint_insert(struct sap_tree *tree, struct sap_endpoint *ep,
+    struct sockaddr_sap *sasap, uint8_t prefix_octets, long type, long subnet, long subtran, int clazz, int sid)
+{
+	struct sap_node *node;
+	int error;
+
+	if (tree == NULL) {
+		tree = &sap_radix_tree;
+	}
+
+	if ((ep == NULL) || (sasap == NULL)) {
+		return (EINVAL);
+	}
+
+	MALLOC(node, struct sap_node *, sizeof(*node), M_IFSAP, M_WAITOK | M_ZERO);
+	node->st_ep = ep;
+
+	error = sap_insert(tree, node, sasap, prefix_octets, type, subnet, subtran, clazz, sid);
+	if (error != 0) {
+		FREE(node, M_IFSAP);
+		return (error);
+	}
+
+	TAILQ_INSERT_TAIL(&ep->se_nodes, node, st_ep_link);
+	ep->se_af_mask |= SAP_BIT(sid);
+	ep->se_nodecnt++;
+	return (0);
+}
+
+/*
+ * Remove and free all child nodes for a given address family from an endpoint.
+ */
+int
+sap_endpoint_remove(struct sap_tree *tree, struct sap_endpoint *ep, int sid)
+{
+	struct sap_node *node, *next;
+	int removed = 0;
+
+	if (tree == NULL) {
+		tree = &sap_radix_tree;
+	}
+
+	if (ep == NULL) {
+		return (EINVAL);
+	}
+
+	for (node = TAILQ_FIRST(&ep->se_nodes); node != NULL; node = next) {
+		next = TAILQ_NEXT(node, st_ep_link);
+		if (node->st_sid == sid) {
+			TAILQ_REMOVE(&ep->se_nodes, node, st_ep_link);
+			sap_remove(tree, node);
+			FREE(node, M_IFSAP);
+			ep->se_nodecnt--;
+			removed++;
+		}
+	}
+
+	if (removed == 0) {
+		return (ENOENT);
+	}
+	ep->se_af_mask &= ~SAP_BIT(sid);
+	return (0);
+}
+
+/*
+ * Find the child sap_node for a specific address family on an endpoint.
+ */
+struct sap_node *
+sap_endpoint_find(const struct sap_endpoint *ep, int sid)
+{
+	struct sap_node *node;
+
+	if (ep == NULL) {
+		return (NULL);
+	}
+
+	if (!SAP_HAS_BIT(ep->se_af_mask, sid)) {
+		return (NULL);
+	}
+
+	TAILQ_FOREACH(node, &ep->se_nodes, st_ep_link) {
+		if (node->st_sid == sid) {
+			return (node);
+		}
+	}
+	return (NULL);
+}
+
+/*
+ * Lookup a packet/bind sockaddr_sap in the radix tree and return its parent
+ * logical sap_endpoint.
+ */
+struct sap_endpoint *
+sap_endpoint_lookup(struct sap_tree *tree, struct sockaddr_sap *sasap, long type,
+    long subnet, long subtran, int clazz, int sid)
+{
+	struct sap_node *node;
+
+	node = sap_lookup(tree, sasap, type, subnet, subtran, clazz, sid);
+	if (node != NULL) {
+		return (node->st_ep);
+	}
+	return (NULL);
+}
+/*
+ * Unlink all per-AF radix nodes owned by ep across every radix tree and free ep.
+ */
+void
+sap_endpoint_destroy(struct sap_tree *tree, struct sap_endpoint *ep)
+{
+	struct sap_node *node;
+
+	if (tree == NULL) {
+		tree = &sap_radix_tree;
+	}
+	if (ep == NULL) {
 		return;
 	}
-	sasap->sasap_type = sap_type_select(type);
+
+	while ((node = TAILQ_FIRST(&ep->se_nodes)) != NULL) {
+		TAILQ_REMOVE(&ep->se_nodes, node, st_ep_link);
+		sap_remove(tree, node);
+		FREE(node, M_IFSAP);
+	}
+
+	LIST_REMOVE(ep, se_list);
+	FREE(ep, M_IFSAP);
+}
+
+int
+sap_endpoint_insert_af(struct sap_tree *tree, struct sap_endpoint *ep, struct sockaddr_sap *sasap, uint8_t prefix_octets, int af)
+{
+	long type, subnet, subtran;
+	int sid, clazz;
+
+	if (sasap == NULL) {
+		return (EINVAL);
+	}
+
+	sid = sap_select_af_to_sid(af);
+	if (sid <= SAP_SID_UNKNOWN || sid >= SAP_SID_MAX) {
+		return (EAFNOSUPPORT);
+	}
+
+	type = sap_select_lookup_type(sid, af, sasap->sasap_type);
+	subnet = sap_select_lookup_subnet(sid, af, sasap->sasap_subnet);
+	subtran = sap_select_lookup_subtran(sid, af, sasap->sasap_subtran);
+	clazz = sap_select_lookup_class(sid, af, sasap->sasap_class);
+
+	if ((type == SAP_TYPE_UNKNOWN) ||
+			(subnet == SAP_SUBNET_UNKNOWN) ||
+			(subtran == SAP_SUBTRAN_UNKNOWN) ||
+			(clazz == SAP_CLASS_UNKNOWN)) {
+		return (EPROTONOSUPPORT);
+	}
+	return (sap_endpoint_insert(tree, ep, sasap, prefix_octets, type, subnet, subtran, clazz, sid));
+}
+
+int
+sap_endpoint_remove_af(struct sap_tree *tree, struct sap_endpoint *ep, int af)
+{
+	int sid;
+
+	sid = sap_select_af_to_sid(af);
+	return (sap_endpoint_remove(tree, ep, sid));
+}
+
+struct sap_node *
+sap_endpoint_find_af(const struct sap_endpoint *ep, int af)
+{
+	int sid;
+
+	sid = sap_select_af_to_sid(af);
+	return (sap_endpoint_find(ep, sid));
+}
+
+/*
+ * Build a radix mask for sockaddr_sap.
+ * prefix_octets: number of significant address octets in saa_addr (0..SAPLEN).
+ * match_proto_fields: if non-zero, also masks sasap_type/subnet/subtran/class;
+ *                     if zero, wildcards protocol fields and matches only address prefix.
+ */
+void
+sap_build_mask(struct sockaddr_sap *mask, uint8_t prefix_octets, int match_proto_fields)
+{
+	uint8_t total_len;
+
+	if (mask == NULL) {
+		return;
+	}
+	if (prefix_octets > SAPLEN) {
+		prefix_octets = SAPLEN;
+	}
+
+	bzero(mask, sizeof(*mask));
+	total_len = (uint8_t)(offsetof(struct sockaddr_sap, sasap_addr.saa_addr[0]) + prefix_octets);
+	mask->sasap_len = total_len;
+	mask->sasap_family = 0xff;
+
+	if (match_proto_fields) {
+		memset(&mask->sasap_type, 0xff, sizeof(mask->sasap_type));
+		memset(&mask->sasap_subnet, 0xff, sizeof(mask->sasap_subnet));
+		memset(&mask->sasap_subtran, 0xff, sizeof(mask->sasap_subtran));
+		memset(&mask->sasap_class, 0xff, sizeof(mask->sasap_class));
+	}
+
+	if (prefix_octets > 0) {
+		mask->sasap_addr.saa_addrlen = 0xff;
+		memset(mask->sasap_addr.saa_addr, 0xff, prefix_octets);
+	}
+}
+
+static struct radix_node_head *
+sap_radix_node_head(struct sap_tree *tree, int sid)
+{
+	if ((tree == NULL) || (sid < 0) || (sid >= SAP_RADIX_MAX)) {
+		return (NULL);
+	}
+	return (tree->st_tree[sid]);
+}
+
+static struct radix_node *
+sap_radix_node_matchaddr(struct sap_tree *tree, struct sockaddr_sap *sasap, int sid)
+{
+	struct radix_node_head *rnh;
+
+	rnh = sap_radix_node_head(tree, sid);
+	if ((rnh == NULL) || (sasap == NULL)) {
+		return (NULL);
+	}
+	sasap->sasap_len = sockaddr_sap_calc_len(sasap);
+	return (rnh->rnh_matchaddr(sasap, rnh));
+}
+
+static struct sap_node *
+sap_hash_lookup(struct sap_tree *tree, long type, long subnet, long subtran, int clazz, int sid)
+{
+	struct sap_head *head;
+	struct sap_node *sap;
+
+	if (tree == NULL || tree->st_hashtbl == NULL) {
+		return (NULL);
+	}
+	head = SAPHASH(tree, type, sid);
+	LIST_FOREACH(sap, head, st_hash) {
+		if ((sap->st_sid == sid) &&
+		    sap_id_check(sap, type, subnet, subtran, clazz) == 0) {
+			return (sap);
+		}
+	}
+	return (NULL);
+}
+
+static void
+sap_apply_proto(struct sap_node *sap, long type, long subnet, long subtran, int clazz)
+{
+	int append = sap->st_in_radix;
+
+	if (!append) {
+		/* type_id */
+		sap_set_id(&sap->st_type_id, type, SAP_TYPE_UNKNOWN, SAP_TYPE_MAX);
+		/* subnet_id */
+		sap_set_id(&sap->st_subnet_id, subnet, SAP_SUBNET_UNKNOWN, SAP_SUBNET_MAX);
+		/* subtran_id */
+		sap_set_id(&sap->st_subtran_id, subtran, SAP_SUBTRAN_UNKNOWN, SAP_SUBTRAN_MAX);
+		/* class_id */
+		sap_set_id(&sap->st_class_id, clazz, SAP_CLASS_UNKNOWN, SAP_CLASS_MAX);
+	}
+	/* type_mask */
+	sap_set_mask(&sap->st_type_mask, type, SAP_TYPE_UNKNOWN, SAP_TYPE_MAX, append);
+	/* subnet_mask */
+	sap_set_mask(&sap->st_subnet_mask, subnet, SAP_SUBNET_UNKNOWN, SAP_SUBNET_MAX, append);
+	/* subtran_mask */
+	sap_set_mask(&sap->st_subtran_mask, subtran, SAP_SUBTRAN_UNKNOWN, SAP_SUBTRAN_MAX, append);
+	/* class_mask */
+	sap_set_mask(&sap->st_class_mask, clazz, SAP_CLASS_UNKNOWN, SAP_CLASS_MAX, append);
+}
+
+int
+sap_insert(struct sap_tree *tree, struct sap_node *sap, struct sockaddr_sap *sasap, uint8_t prefix_octets, long type, long subnet, long subtran, int clazz, int sid)
+{
+	struct radix_node_head *rnh;
+	struct radix_node *rn;
+	struct sap_head *head;
+	int error;
+
+	if (tree == NULL) {
+		tree = &sap_radix_tree;
+	}
+	if (sap == NULL || sasap == NULL) {
+		return (EINVAL);
+	}
+	rnh = sap_radix_node_head(tree, sid);
+	if ((rnh == NULL) || (tree->st_hashtbl == NULL)) {
+		return (EINVAL);
+	}
+	if (sap->st_in_radix) {
+		if (sap->st_sid != sid) {
+			return (EINVAL);
+		}
+		sap_apply_proto(sap, type, subnet, subtran, clazz);
+		return (0);
+	}
+	bzero(sap->st_nodes, sizeof(sap->st_nodes));
+	bcopy(sasap, &sap->st_key, sizeof(*sasap));
+	sap->st_key.sasap_type = sap_type_select(type);
+	sap->st_key.sasap_len = sockaddr_sap_calc_len(&sap->st_key);
+	sap_build_mask(&sap->st_mask, prefix_octets, 0);
+	memset(&sap->st_mask.sasap_type, 0xff, sizeof(sap->st_mask.sasap_type));
+	rn = rnh->rnh_addaddr(&sap->st_key, &sap->st_mask, rnh, sap->st_nodes);
+	if (rn == NULL) {
+		return (EEXIST);
+	}
+	sap->st_sasap = sasap;
+	sap->st_sid = sid;
+	sap_apply_proto(sap, type, subnet, subtran, clazz);
+	sap->st_in_radix = 1;
+
+	head = SAPHASH(tree, type, sid);
+	LIST_INSERT_HEAD(head, sap, st_hash);
+	sap->st_in_hash = 1;
+	return (0);
 }
 
 void
-sap_subnet(struct sockaddr_sap *sasap, long subnet)
+sap_delete(struct sap_tree *tree, struct sap_node *sap)
 {
-	if (sasap == NULL) {
+	struct radix_node_head *rnh;
+
+	if (tree == NULL) {
+		tree = &sap_radix_tree;
+	}
+	if (sap == NULL) {
 		return;
 	}
-	sasap->sasap_subnet = sap_subnet_select(subnet);
+	if (sap->st_in_radix) {
+		rnh = sap_radix_node_head(tree, sap->st_sid);
+		if (rnh != NULL) {
+			rnh->rnh_deladdr(&sap->st_key, &sap->st_mask, rnh);
+		}
+		sap->st_in_radix = 0;
+	}
+	if (sap->st_in_hash) {
+		LIST_REMOVE(sap, st_hash);
+		sap->st_in_hash = 0;
+	}
 }
 
-void
-sap_subtran(struct sockaddr_sap *sasap, long subtran)
+struct sap_node *
+sap_lookup(struct sap_tree *tree, struct sockaddr_sap *sasap, long type, long subnet, long subtran, int clazz, int sid)
 {
-	if (sasap == NULL) {
-		return;
-	}
-	sasap->sasap_subtran = sap_subtran_select(subtran);
-}
+	struct radix_node *rn;
+	struct sap_node *sap;
 
-void
-sap_class(struct sockaddr_sap *sasap, int clazz)
-{
-	if (sasap == NULL) {
-		return;
+	if (tree == NULL) {
+		tree = &sap_radix_tree;
 	}
-	sasap->sasap_class = sap_class_select(clazz);
+
+	/* 1. Longest-prefix radix match on sockaddr_sap */
+	if (sasap != NULL) {
+		rn = sap_radix_node_matchaddr(tree, sasap, sid);
+		if (rn != NULL && (rn->rn_flags & RNF_ROOT) == 0) {
+			sap = (struct sap_node *)rn;
+			if (sap_id_check(sap, type, subnet, subtran, clazz) == 0) {
+				return (sap);
+			}
+		}
+	}
+	/* 2. Fallback hash lookup by protocol selector tuple */
+	return (sap_hash_lookup(tree, type, subnet, subtran, clazz, sid));
 }
 
 int
@@ -338,537 +780,99 @@ sap_acknowledge(struct sockaddr_sap *sasap, struct sap_addr *sapa, long type, lo
 	int error;
 
 	sap = sap_lookup(&sap_radix_tree, sasap, type, subnet, subtran, clazz, sid);
-	if (sap != NULL) {
-		if (sap->st_sasap != NULL) {
-			error = sockaddr_sap_compare(sap->st_sasap, sasap);
-			if (error != 0) {
-				error = sap_id_check(sap, sasap->sasap_type, sasap->sasap_subnet, sasap->sasap_subtran, sasap->sasap_class);
-				if (error != 0) {
-					return (error);
-				}
-			}
-		}
-		if (sap->st_sapa != NULL) {
-			error = sap_addr_compare(sap->st_sapa, sapa);
-			if (error != 0) {
-				return (error);
-			}
-		}
-	}
-	return (0);
-}
-
-struct radix_node_head *
-sap_radix_node_head(struct sap_tree *tree, int sid)
-{
-	return (tree->st_tree[sid]);
-}
-
-struct radix_node *
-sap_radix_node_add(struct sap_tree *tree, struct sap_node *sap, struct sockaddr_sap *sasap, int sid)
-{
-	struct radix_node_head *rnh;
-	struct sockaddr_sap *smask;
-	struct radix_node *rn;
-
-	rnh = sap_radix_node_head(tree, sid);
-	if (rnh == NULL) {
-		return (NULL);
-	}
-	smask = sap_smask(sap, sid);
-	if (smask == NULL) {
-		return (NULL);
-	}
-	rn = rnh->rnh_addaddr(sasap, smask, rnh, sap->st_nodes);
-	return (rn);
-}
-
-struct radix_node *
-sap_radix_node_delete(struct sap_tree *tree, struct sap_node *sap, struct sockaddr_sap *sasap, int sid)
-{
-	struct radix_node_head *rnh;
-	struct sockaddr_sap *smask;
-	struct radix_node *rn;
-
-	rnh = sap_radix_node_head(tree, sid);
-	if (rnh == NULL) {
-		return (NULL);
-	}
-	smask = sap_smask(sap, sid);
-	if (smask == NULL) {
-		return (NULL);
-	}
-	rn = rnh->rnh_deladdr(sasap, smask, rnh);
-	return (rn);
-}
-
-struct radix_node *
-sap_radix_node_matchaddr(struct sap_tree *tree, struct sockaddr_sap *sasap, int sid)
-{
-	struct radix_node_head *rnh;
-	struct radix_node *rn;
-
-	rnh = sap_radix_node_head(tree, sid);
-	if (rnh == NULL) {
-		return (NULL);
-	}
-	rn = rnh->rnh_matchaddr(sasap, rnh);
-	return (rn);
-}
-
-struct radix_node *
-sap_radix_node_lookup(struct sap_tree *tree, struct sap_node *sap, struct sockaddr_sap *sasap, int sid)
-{
-	struct radix_node_head *rnh;
-	struct sockaddr_sap *smask;
-	struct radix_node *rn;
-
-	rnh = sap_radix_node_head(tree, sid);
-	if (rnh == NULL) {
-		return (NULL);
-	}
-	smask = sap_smask(sap, sid);
-	if (smask == NULL) {
-		return (NULL);
-	}
-	rn = rnh->rnh_lookup(sasap, smask, rnh);
-	return (rn);
-}
-
-static struct sap_node *
-sap_hashlookup(struct sap_tree *tree, long type, long subnet, long subtran, int clazz)
-{
-	struct sap_head *head;
-	struct sap_node *sap;
-	int error;
-
-	head = SAPHASH(tree, type, subnet, subtran, clazz);
-	LIST_FOREACH(sap, head, st_hash) {
-		if (sap_id_check(sap, type, subnet, subtran, clazz)) {
-			return (sap);
-		}
-	}
-	return (NULL);
-}
-
-struct sap_node *
-sap_lookup(struct sap_tree *tree, struct sockaddr_sap *sasap, long type, long subnet, long subtran, int clazz, int sid)
-{
-	struct radix_node_head *rnh;
-	struct radix_node *rn;
-	struct sap_node *sap, *match;
-	int error;
-
-	rnh = sap_radix_node_head(tree, sid);
-	if (rnh == NULL) {
-		return (NULL);
+	if (sap == NULL) {
+		return (ENOENT);
 	}
 
-	rn = sap_radix_node_matchaddr(sasap, sid);
-	if (rn && (rn->rn_flags & RNF_ROOT) == 0) {
-		match = (struct sap_node *)rn;
-		error = sap_id_check(match, type, subnet, subtran, clazz);
-	}
-
-	sap = sap_hashlookup(tree, type, subnet, subtran, clazz);
-	if (sap != NULL) {
+	if ((sap->st_sasap != NULL) && (sasap != NULL)) {
+		error = sockaddr_sap_compare(sap->st_sasap, sasap);
 		if (error != 0) {
-			match = sap;
+			return (error);
 		}
 	}
-	return (match);
+
+	if ((sap->st_sapa != NULL) && (sapa != NULL)) {
+		error = sap_addr_compare(sap->st_sapa, sapa);
+		if (error != 0) {
+			return (error);
+		}
+	}
+	return (sap_id_check(sap, type, subnet, subtran, clazz));
 }
 
-void
-sap_insert(struct sap_tree *tree, struct sap_node *sap, struct sockaddr_sap *sasap, long type, long subnet, long subtran, int clazz, int sid)
+static void
+sap_set_mask(uint32_t *mask, long val, int min, int max, int in_radix)
 {
-	struct sap_head *head;
-	struct radix_node *rn;
-
-	head = SAPHASH(tree, type, subnet, subtran, clazz);
-	if (head == NULL || sap == NULL) {
-		return;
-	}
-	rn = sap_radix_node_add(tree, sap, sasap, sid);
-	if (rn == NULL) {
-		return;
-	}
-
-	sap->st_sasap = sasap;
-	sap->st_type_id = sap_type_hash(type, SAPLEN);
-	sap->st_subnet_id = sap_subnet_hash(subnet, SAPLEN);
-	sap->st_subtran_id = sap_subtran_hash(subtran, SAPLEN);
-	sap->st_class_id = sap_class_hash(clazz, SAPLEN);
-	LIST_INSERT_HEAD(head, sap, st_hash);
-}
-
-void
-sap_remove(struct sap_tree *tree, struct sockaddr_sap *sasap, long type, long subnet, long subtran, int clazz, int sid)
-{
-	struct sap_head *head;
-	struct sap_node *sap, *match;
-	struct radix_node *rn;
-	int error;
-
-	sap = sap_lookup(tree, sasap, type, subnet, subtran, clazz, sid);
-	if (sap != NULL) {
-		rn = sap_radix_node_delete(tree, sap, sasap, sid);
-		if (rn != NULL) {
-			match = (struct sap_node *)rn;
-			error = sap_id_check(match, type, subnet, subtran, clazz);
-			if (error != 0) {
-				match = sap;
-			}
+    if ((val > min) && (val < max)) {
+		if (in_radix) {
+			*mask |= SAP_BIT(val);
+		} else {
+			*mask = SAP_BIT(val);
 		}
-		LIST_REMOVE(sap, st_hash);
-	}
-}
-
-void
-sap_insert_af(struct sap_tree *tree, struct sap_node *sap, int sid, int af)
-{
-	switch (af) {
-	case AF_INET:
-		if (sid != SAP_SID_INET4) {
-			goto unknown;
-		}
-		sap_insert(tree, sap, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV4, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET4);
-		sap_insert(tree, sap, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV4, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET4);
-		sap_insert(tree, sap, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV4, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET4);
-		sap_insert(tree, sap, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV4, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET4);
-		/* IPv6 */
-		sap_insert(tree, sap, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV6, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET4);
-		sap_insert(tree, sap, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV6, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET4);
-		sap_insert(tree, sap, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV6, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET4);
-		sap_insert(tree, sap, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV6, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET4);
-		break;
-	case AF_INET6:
-		if (sid != SAP_SID_INET6) {
-			goto unknown;
-		}
-		sap_insert(tree, sap, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV6, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET6);
-		sap_insert(tree, sap, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV6, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET6);
-		sap_insert(tree, sap, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV6, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET6);
-		sap_insert(tree, sap, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV6, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET6);
-		/* IPv4 */
-		sap_insert(tree, sap, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV4, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET6);
-		sap_insert(tree, sap, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV4, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET6);
-		sap_insert(tree, sap, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV4, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET6);
-		sap_insert(tree, sap, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV4, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET6);
-		break;
-	case AF_NS:
-		if (sid != SAP_SID_NS) {
-			goto unknown;
-		}
-		sap_insert(tree, sap, sap_smask_iso(sap), SAP_TYPE_SNS, SAP_SUBNET_IDP, SAP_SUBTRAN_SPP, SAP_CLASS_CLNS, SAP_SID_NS);
-		break;
-	case AF_ISO:
-		if (sid != SAP_SID_ISO) {
-			goto unknown;
-		}
-		sap_insert(tree, sap, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_CONS, SAP_SUBTRAN_TP0, SAP_CLASS_CONS, SAP_SID_ISO);
-		sap_insert(tree, sap, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_CONS, SAP_SUBTRAN_TP1, SAP_CLASS_CONS, SAP_SID_ISO);
-		sap_insert(tree, sap, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_CONS, SAP_SUBTRAN_TP2, SAP_CLASS_CONS, SAP_SID_ISO);
-		sap_insert(tree, sap, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_CONS, SAP_SUBTRAN_TP3, SAP_CLASS_CONS, SAP_SID_ISO);
-		sap_insert(tree, sap, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_CONS, SAP_SUBTRAN_TP4, SAP_CLASS_CONS, SAP_SID_ISO);
-		sap_insert(tree, sap, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_CLNS, SAP_SUBTRAN_TP4, SAP_CLASS_CLNS, SAP_SID_ISO);
-		sap_insert(tree, sap, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_CLNP, SAP_SUBTRAN_TP4, SAP_CLASS_CLNS, SAP_SID_ISO);
-		sap_insert(tree, sap, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_ISIS, SAP_SUBTRAN_TP4, SAP_CLASS_CLNS, SAP_SID_ISO);
-		sap_insert(tree, sap, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_ESIS, SAP_SUBTRAN_TP4, SAP_CLASS_CLNS, SAP_SID_ISO);
-		break;
-	case AF_CCITT:
-		if (sid != SAP_SID_X25) {
-			goto unknown;
-		}
-		sap_insert(tree, sap, sap_smask_x25(sap), SAP_TYPE_SX25, SAP_SUBNET_X25, SAP_SUBTRAN_X25, SAP_CLASS_CONS, SAP_SID_X25);
-		break;
-	case AF_NATM:
-		if (sid != SAP_SID_ATM) {
-			goto unknown;
-		}
-		sap_insert(tree, sap, sap_smask_atm(sap), SAP_TYPE_SATM, SAP_SUBNET_ATM, SAP_SUBTRAN_ATM, SAP_CLASS_CONS, SAP_SID_ATM);
-		break;
-	case AF_IPX:
-		if (sid != SAP_SID_IPX) {
-			goto unknown;
-		}
-		sap_insert(tree, sap, sap_smask_ipx(sap), SAP_TYPE_SIPX, SAP_SUBNET_IPX, SAP_SUBTRAN_SPX, SAP_CLASS_CLNS, SAP_SID_IPX);
-		break;
-	case AF_SNA:
-		if (sid != SAP_SID_SNA) {
-			goto unknown;
-		}
-		sap_insert(tree, sap, sap_smask_sna(sap), SAP_TYPE_SSNA, SAP_SUBNET_SNA, SAP_SUBTRAN_SNA, SAP_CLASS_CLNS, SAP_SID_SNA);
-		break;
-	case AF_UNSPEC:
-unknown:
-		/* FALLTHROUGH */
-	default:
-		sap_insert(tree, sap, sap_smask_unknown(sap), SAP_TYPE_UNKNOWN, SAP_SUBNET_UNKNOWN, SAP_SUBTRAN_UNKNOWN, SAP_CLASS_UNKNOWN, SAP_SID_UNKNOWN);
-		break;
-	}
-}
-
-void
-sap_remove_af(struct sap_tree *tree, struct sap_node *sap, int sid, int af)
-{
-	switch (af) {
-	case AF_INET:
-		if (sid != SAP_SID_INET4) {
-			goto unknown;
-		}
-		sap_remove(tree, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV4, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET4);
-		sap_remove(tree, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV4, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET4);
-		sap_remove(tree, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV4, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET4);
-		sap_remove(tree, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV4, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET4);
-		/* IPv6 */
-		sap_remove(tree, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV6, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET4);
-		sap_remove(tree, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV6, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET4);
-		sap_remove(tree, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV6, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET4);
-		sap_remove(tree, sap_smask_inet4(sap), SAP_TYPE_SIN4, SAP_SUBNET_IPV6, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET4);
-		break;
-	case AF_INET6:
-		if (sid != SAP_SID_INET6) {
-			goto unknown;
-		}
-		sap_remove(tree, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV6, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET6);
-		sap_remove(tree, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV6, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET6);
-		sap_remove(tree, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV6, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET6);
-		sap_remove(tree, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV6, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET6);
-		/* IPv4 */
-		sap_remove(tree, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV4, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET6);
-		sap_remove(tree, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV4, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET6);
-		sap_remove(tree, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV4, SAP_SUBTRAN_TCP, SAP_CLASS_CONS, SAP_SID_INET6);
-		sap_remove(tree, sap_smask_inet6(sap), SAP_TYPE_SIN6, SAP_SUBNET_IPV4, SAP_SUBTRAN_UDP, SAP_CLASS_CLNS, SAP_SID_INET6);
-		break;
-	case AF_NS:
-		if (sid != SAP_SID_NS) {
-			goto unknown;
-		}
-		sap_remove(tree, sap_smask_iso(sap), SAP_TYPE_SNS, SAP_SUBNET_IDP, SAP_SUBTRAN_SPP, SAP_CLASS_CLNS, SAP_SID_NS);
-		break;
-	case AF_ISO:
-		if (sid != SAP_SID_ISO) {
-			goto unknown;
-		}
-		sap_remove(tree, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_CONS, SAP_SUBTRAN_TP0, SAP_CLASS_CONS, SAP_SID_ISO);
-		sap_remove(tree, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_CONS, SAP_SUBTRAN_TP1, SAP_CLASS_CONS, SAP_SID_ISO);
-		sap_remove(tree, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_CONS, SAP_SUBTRAN_TP2, SAP_CLASS_CONS, SAP_SID_ISO);
-		sap_remove(tree, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_CONS, SAP_SUBTRAN_TP3, SAP_CLASS_CONS, SAP_SID_ISO);
-		sap_remove(tree, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_CONS, SAP_SUBTRAN_TP4, SAP_CLASS_CONS, SAP_SID_ISO);
-		sap_remove(tree, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_CLNS, SAP_SUBTRAN_TP4, SAP_CLASS_CLNS, SAP_SID_ISO);
-		sap_remove(tree, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_CLNP, SAP_SUBTRAN_TP4, SAP_CLASS_CLNS, SAP_SID_ISO);
-		sap_remove(tree, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_ISIS, SAP_SUBTRAN_TP4, SAP_CLASS_CLNS, SAP_SID_ISO);
-		sap_remove(tree, sap_smask_iso(sap), SAP_TYPE_SISO, SAP_SUBNET_ESIS, SAP_SUBTRAN_TP4, SAP_CLASS_CLNS, SAP_SID_ISO);
-		break;
-	case AF_CCITT:
-		if (sid != SAP_SID_X25) {
-			goto unknown;
-		}
-		sap_remove(tree, sap_smask_x25(sap), SAP_TYPE_SX25, SAP_SUBNET_X25, SAP_SUBTRAN_X25, SAP_CLASS_CONS, SAP_SID_X25);
-		break;
-	case AF_NATM:
-		if (sid != SAP_SID_ATM) {
-			goto unknown;
-		}
-		sap_remove(tree, sap_smask_atm(sap), SAP_TYPE_SATM, SAP_SUBNET_ATM, SAP_SUBTRAN_ATM, SAP_CLASS_CONS, SAP_SID_ATM);
-		break;
-	case AF_IPX:
-		if (sid != SAP_SID_IPX) {
-			goto unknown;
-		}
-		sap_remove(tree, sap_smask_ipx(sap), SAP_TYPE_SIPX, SAP_SUBNET_IPX, SAP_SUBTRAN_SPX, SAP_CLASS_CLNS, SAP_SID_IPX);
-		break;
-	case AF_SNA:
-		if (sid != SAP_SID_SNA) {
-			goto unknown;
-		}
-		sap_remove(tree, sap_smask_sna(sap), SAP_TYPE_SSNA, SAP_SUBNET_SNA, SAP_SUBTRAN_SNA, SAP_CLASS_CLNS, SAP_SID_SNA);
-		break;
-	case AF_UNSPEC:
-unknown:
-		/* FALLTHROUGH */
-	default:
-		sap_remove(tree, sap_smask_unknown(sap), SAP_TYPE_UNKNOWN, SAP_SUBNET_UNKNOWN, SAP_SUBTRAN_UNKNOWN, SAP_CLASS_UNKNOWN, SAP_SID_UNKNOWN);
-		break;
-	}
-}
-
-/*
- * sap class hash:
- * returns 0 if class is unknown or max
- */
-static uint32_t
-sap_class_hash(int clazz, int len)
-{
-	uint32_t class_id;
-
-	if ((clazz <= SAP_CLASS_UNKNOWN) || (clazz >= SAP_CLASS_MAX)) {
-		len = 1;
-	}
-	class_id = enhanced_double_hash(clazz, len);
-	return (class_id);
-}
-
-/*
- * sap type hash:
- * returns 0 if type is unknown or max
- */
-static uint32_t
-sap_type_hash(long type, int len)
-{
-	uint32_t type_id;
-
-	if ((type <= SAP_TYPE_UNKNOWN) || (type >= SAP_TYPE_MAX)) {
-		len = 1;
-	}
-	type_id = enhanced_double_hash(type, len);
-	return (type_id);
-}
-
-/*
- * sap subnet hash:
- * returns 0 if subnet is unknown or max
- */
-static uint32_t
-sap_subnet_hash(long subnet, int len)
-{
-	uint32_t subnet_id;
-
-	if ((subnet <= SAP_SUBNET_UNKNOWN) || (subnet >= SAP_SUBNET_MAX)) {
-		len = 1;
-	}
-	subnet_id = enhanced_double_hash(subnet, len);
-	return (subnet_id);
-}
-
-/*
- * sap subtran hash:
- * returns 0 if subtran is unknown or max
- */
-static uint32_t
-sap_subtran_hash(long subtran, int len)
-{
-	uint32_t subtran_id;
-
-	if ((subtran <= SAP_SUBTRAN_UNKNOWN) || (subtran >= SAP_SUBTRAN_MAX)) {
-		len = 1;
-	}
-	subtran_id = enhanced_double_hash(subtran, len);
-	return (subtran_id);
-}
-
-/*
- * Common sap hash:
- * for NSAP ID and TSAP ID
- */
-static uint32_t
-sap_hash(long type, long subnet, long subtran, int clazz, int len)
-{
-    uint32_t sap_id, type_id, subnet_id, subtran_id, class_id, hashid;
-
-    if ((subtran == 0) && (clazz == 0)) {
-        type_id = sap_type_hash(type, len);
-        subnet_id = sap_subnet_hash(subnet, len);
-        if ((type_id == 0) || (subnet_id == 0)) {
-            len = 1;
-        }
-        hashid = (type_id + (subnet_id + (len - 1))) - len;
-    } else {
-        type_id = sap_type_hash(type, len);
-        subnet_id = sap_subnet_hash(subnet, len);
-        subtran_id = sap_subtran_hash(subtran, len);
-        class_id = sap_class_hash(clazz, len);
-        if ((type_id == 0) || (subnet_id == 0) || (subtran_id == 0)
-                || (class_id == 0)) {
-            len = 1;
-        }
-        hashid = (type_id + (subnet_id + (len - 1)) + (subtran_id + (len - 2)) + (class_id + (len - 2))) - len;
+    } else if (!in_radix) {
+        *mask = 0;
     }
-    sap_id = enhanced_double_hash(hashid, len);
-    return (sap_id);
 }
 
-/*
- * sap_type_id_check:
- * check type id against type
- */
-static int
-sap_type_id_check(uint32_t id, long type)
+static void
+sap_set_id(uint32_t *id, long val, int min, int max)
 {
-	if (id > sap_type_hash(type, SAPLEN)) {
-		return (-1);
-	} else if (id < sap_type_hash(type, SAPLEN)) {
-		return (1);
+	uint32_t v;
+
+	if ((val > min) && (val < max)) {
+		v = (uint32_t)val;
+		*id = fnv1a_triple32(&v, sizeof(v));
+	} else {
+		*id = 0;
 	}
-	return (0);
 }
 
-/*
- * sap_subnet_id_check:
- * check subnet id against subnet
- */
-static int
-sap_subnet_id_check(uint32_t id, long subnet)
+static uint32_t
+sap_get_mask(long val, int min, int max, int in_radix)
 {
-	if (id > sap_subnet_hash(subnet, SAPLEN)) {
-		return (-1);
-	} else if (id < sap_subnet_hash(subnet, SAPLEN)) {
-		return (1);
-	}
-	return (0);
+	uint32_t mask = 0;
+
+	sap_set_mask(&mask, val, min, max, in_radix);
+	return (mask);
 }
 
-/*
- * sap_subtran_id_check:
- * check subtran id against subtran
- */
-static int
-sap_subtran_id_check(uint32_t id, long subtran)
+static uint32_t
+sap_get_id(long val, int min, int max)
 {
-	if (id > sap_subtran_hash(subtran, SAPLEN)) {
-		return (-1);
-	} else if (id < sap_subtran_hash(subtran, SAPLEN)) {
-		return (1);
-	}
-	return (0);
+	uint32_t id = 0;
+
+	sap_set_id(&id, val, min, max);
+	return (id);
 }
 
-/*
- * sap_class_id_check:
- * check class id against class
- */
-static int
-sap_class_id_check(uint32_t id, int clazz)
+static bool_t sap_check(uint32_t, uint32_t, long, int, int);
+
+static bool_t
+sap_check(uint32_t mask, uint32_t id, long val, int min, int max)
 {
-	if (id > sap_class_hash(clazz, SAPLEN)) {
-		return (-1);
-	} else if (id < sap_class_hash(clazz, SAPLEN)) {
-		return (1);
+	if ((val > min) && (val < max) && !SAP_HAS_BIT(mask, val) && (id != sap_get_id(val, min, max))) {
+		return (TRUE);
 	}
-	return (0);
+	return (FALSE);
 }
 
 int
-sap_id_check(struct sap_node *sap, long type, long subnet, long subtran, int clazz)
+sap_id_check(const struct sap_node *sap, long type, long subnet, long subtran, int clazz)
 {
-	int error;
-
-	error = sap_type_id_check(sap->st_type_id, type);
-	if (error != 0) {
-		return (error);
+	if (sap == NULL) {
+		return (EINVAL);
 	}
-	error = sap_subnet_id_check(sap->st_subnet_id, subnet);
-	if (error != 0) {
-		return (error);
+	if (sap_check(sap->st_type_mask, sap->st_type_id, type, SAP_TYPE_UNKNOWN, SAP_TYPE_MAX)) {
+		return (EPROTOTYPE);
 	}
-	error = sap_subtran_id_check(sap->st_subtran_id, subtran);
-	if (error != 0) {
-		return (error);
+	if (sap_check(sap->st_subnet_mask, sap->st_subnet_id, subnet, SAP_SUBNET_UNKNOWN, SAP_SUBNET_MAX)) {
+		return (EPROTONOSUPPORT);
 	}
-	error = sap_class_id_check(sap->st_class_id, clazz);
-	if (error != 0) {
-		return (error);
+	if (sap_check(sap->st_subtran_mask, sap->st_subtran_id, subtran, SAP_SUBTRAN_UNKNOWN, SAP_SUBTRAN_MAX)) {
+		return (EPROTONOSUPPORT);
+	}
+	if (sap_check(sap->st_class_mask, sap->st_class_id, clazz, SAP_CLASS_UNKNOWN, SAP_CLASS_MAX)) {
+		return (EOPNOTSUPP);
 	}
 	return (0);
 }
@@ -876,20 +880,34 @@ sap_id_check(struct sap_node *sap, long type, long subnet, long subtran, int cla
 /*
  * sockaddr_sap functions
  */
+uint8_t
+sockaddr_sap_calc_len(const struct sockaddr_sap *sasap)
+{
+	uint8_t alen = sasap->sasap_addr.saa_addrlen;
+
+	if (alen > SAPLEN) {
+		alen = SAPLEN;
+	}
+	return ((uint8_t)(offsetof(struct sockaddr_sap, sasap_addr.saa_addr[0]) + alen));
+}
+
 void
-sockaddr_sap_init(struct sockaddr_sap *sasap, long type, long subnet, long subtran, int clazz)
+sockaddr_sap_init(struct sockaddr_sap *sasap, sa_family_t family, long type, long subnet, long subtran, int clazz)
 {
 	if (sasap == NULL) {
 		return;
 	}
-	sap_type(sasap, type);
-	sap_subnet(sasap, subnet);
-	sap_subtran(sasap, subtran);
-	sap_class(sasap, clazz);
+	bzero(sasap, sizeof(*sasap));
+	sasap->sasap_family = family;
+	sasap->sasap_type = sap_type_select(type);
+	sasap->sasap_subnet = sap_subnet_select(subnet);
+	sasap->sasap_subtran = sap_subtran_select(subtran);
+	sasap->sasap_class = sap_class_select(clazz);
+	sasap->sasap_len = sockaddr_sap_calc_len(sasap);
 }
 
 static int
-sockaddr_sap_compare_type(struct sockaddr_sap *a, struct sockaddr_sap *b)
+sockaddr_sap_compare_type(const struct sockaddr_sap *a, const struct sockaddr_sap *b)
 {
 	if (a->sasap_type > b->sasap_type) {
 		return (-1);
@@ -901,7 +919,7 @@ sockaddr_sap_compare_type(struct sockaddr_sap *a, struct sockaddr_sap *b)
 }
 
 static int
-sockaddr_sap_compare_subnet(struct sockaddr_sap *a, struct sockaddr_sap *b)
+sockaddr_sap_compare_subnet(const struct sockaddr_sap *a, const struct sockaddr_sap *b)
 {
 	if (a->sasap_subnet > b->sasap_subnet) {
 		return (-1);
@@ -913,7 +931,7 @@ sockaddr_sap_compare_subnet(struct sockaddr_sap *a, struct sockaddr_sap *b)
 }
 
 static int
-sockaddr_sap_compare_subtran(struct sockaddr_sap *a, struct sockaddr_sap *b)
+sockaddr_sap_compare_subtran(const struct sockaddr_sap *a, const struct sockaddr_sap *b)
 {
 	if (a->sasap_subtran > b->sasap_subtran) {
 		return (-1);
@@ -925,7 +943,7 @@ sockaddr_sap_compare_subtran(struct sockaddr_sap *a, struct sockaddr_sap *b)
 }
 
 static int
-sockaddr_sap_compare_class(struct sockaddr_sap *a, struct sockaddr_sap *b)
+sockaddr_sap_compare_class(const struct sockaddr_sap *a, const struct sockaddr_sap *b)
 {
 	if (a->sasap_class > b->sasap_class) {
 		return (-1);
@@ -942,9 +960,9 @@ sockaddr_sap_compare_class(struct sockaddr_sap *a, struct sockaddr_sap *b)
  * returns -1 if a, 1 if b and 0 if equal
  */
 int
-sockaddr_sap_compare(struct sockaddr_sap *a, struct sockaddr_sap *b)
+sockaddr_sap_compare(const struct sockaddr_sap *a, const struct sockaddr_sap *b)
 {
-	struct sap_addr *aa, *bb;
+	const struct sap_addr *aa, *bb;
 	int error;
 
 	aa = &a->sasap_addr;
@@ -979,13 +997,19 @@ sockaddr_sap_compare(struct sockaddr_sap *a, struct sockaddr_sap *b)
  * sap_addr functions
  */
 void
-sap_addr_init(struct sap_addr *sapa, char *addr, u_char addrlen)
+sap_addr_init(struct sap_addr *sapa, const void *addr, uint8_t addrlen)
 {
 	if (sapa == NULL) {
 		return;
 	}
-	bcopy(addr, sapa->saa_addr, sizeof(sapa->saa_addr));
-	sapa->saa_addrlen = addrlen;
+	bzero(sapa, sizeof(*sapa));
+	if ((addr != NULL) && (addrlen > 0)) {
+		if (addrlen > SAPLEN) {
+			addrlen = SAPLEN;
+		}
+		bcopy(addr, sapa->saa_addr, addrlen);
+		sapa->saa_addrlen = addrlen;
+	}
 }
 
 static int
@@ -1032,43 +1056,48 @@ sap_addr_compare(struct sap_addr *a, struct sap_addr *b)
 	return (0);
 }
 
-
 /*
  * sap_select functions
  */
-static void
-sap_select_setup(struct sap_select *select, long *type, long *subnet, long *subtran, int *class)
+static struct sap_select *
+sap_selector_create(int idx)
 {
-    bcopy(type, select->ss_type, sizeof(*select->ss_type));
-    bcopy(subnet, select->ss_subnet, sizeof(*select->ss_subnet));
-    bcopy(subtran, select->ss_subtran, sizeof(*select->ss_subtran));
-    bcopy(class, select->ss_class, sizeof(*select->ss_class));
+	struct sap_select *select;
+
+	select = &sap_table[idx];
+	if (select != NULL) {
+		sap_hashids[idx] = sap_hash(select->ss_type[0], select->ss_subnet[0], select->ss_subtran[0], select->ss_class[0]);
+		return (select);
+	}
+	return (NULL);
 }
 
 static void
-sap_select_selector_setup(struct sap_select *select)
+sap_select_selector_setup(void)
 {
+	struct sap_select *select;
 	int i;
-	uint32_t sap_hashtable[SAP_TABLE_MAX];
 
 	for (i = 1; i < SAP_TABLE_MAX; i++) {
-		select = &sap_table[i];
-		if (select != NULL) {
-			sap_hashids[i] = sap_hash(*select->ss_type, *select->ss_subnet, *select->ss_subtran, *select->ss_class);
-			tsap_valid_ids[i] = sap_hashids[i];
-		}
+		select = sap_selector_create(i);
 	}
 }
 
 void
 sap_select_init(struct sap_select *select, int sid, int af)
 {
+	struct sap_select *entry;
+
+	if (select == NULL) {
+		return;
+	}
+
 	bzero(select, sizeof(*select));
-	select = sap_select_lookup(sid, af);
-	if (select != NULL) {
-		sap_select_setup(select, select->ss_type, select->ss_subnet, select->ss_subtran, select->ss_class);
-		sap_select_selector_setup(select);
-		select->ss_selector[sid] = sap_hashids[sid];
+	entry = sap_select_lookup(sid, af);
+	if (entry != NULL) {
+		sap_select_selector_setup();
+		entry->ss_selector[sid] = sap_hashids[sid];
+		bcopy(entry, select, sizeof(*select));
 	}
 }
 
@@ -1076,6 +1105,10 @@ struct sap_select *
 sap_select_lookup(int sid, int af)
 {
 	struct sap_select *select;
+
+	if ((sid < 0) || (sid >= SAP_TABLE_MAX)) {
+		return (NULL);
+	}
 
 	select = &sap_table[sid];
 	if (select != NULL) {
@@ -1089,21 +1122,19 @@ sap_select_lookup(int sid, int af)
 /*
  * sap item lookup:
  * search sap_array for sap_item
- * returns item if found or -1 if not found.
+ * returns sap_item if found or -1 if not found.
  */
 long
-sap_item_lookup(long sap_item, long *sap_array, int nelems)
+sap_item_lookup(long sap_item, const long *sap_array, int nelems)
 {
-	long item = -1;
 	int i;
 
 	for (i = 0; i < nelems; i++) {
-		item = sap_array[i];
-		if (item == sap_item) {
-			break;
+		if (sap_array[i] == sap_item) {
+			return (sap_item);
 		}
 	}
-	return (item);
+	return (-1);
 }
 
 long
@@ -1174,7 +1205,7 @@ sap_select_lookup_class(int sid, int af, int clazz)
 uint32_t
 sap_select_lookup_selector(struct sap_select *select, int sid)
 {
-	if (select != NULL) {
+	if ((select != NULL) && (sid >= SAP_SID_UNKNOWN) && (sid < SAP_SID_MAX)) {
 		if (select->ss_selector[sid] == 0) {
 			select->ss_selector[sid] = sap_hashids[sid];
 		}
@@ -1271,4 +1302,40 @@ sap_select_compare(struct sap_select *a, struct sap_select *b)
 		}
 	}
 	return (0);
+}
+
+/*
+ * sap hash functions
+ */
+static uint32_t
+sap_hash(long type, long subnet, long subtran, int clazz)
+{
+	uint32_t sap_id, type_id, subnet_id, subtran_id, class_id, hash_id;
+	int len = SAPLEN;
+
+	/* type */
+	sap_set_id(&type_id, type, SAP_TYPE_UNKNOWN, SAP_TYPE_MAX);
+	/* subnet */
+	sap_set_id(&subnet_id, subnet, SAP_SUBNET_UNKNOWN, SAP_SUBNET_MAX);
+	/* subtran */
+	sap_set_id(&subtran_id, subtran, SAP_SUBTRAN_UNKNOWN, SAP_SUBTRAN_MAX);
+	/* class */
+	sap_set_id(&class_id, clazz, SAP_CLASS_UNKNOWN, SAP_CLASS_MAX);
+
+	if ((type_id == 0) || (subnet_id == 0) || (subtran_id == 0) || (class_id == 0)) {
+        if (len != 1) {
+            len = 1;
+        }
+    }
+    hash_id = (type_id + (subnet_id + (len - 1)) + (subtran_id + (len - 2)) + (class_id + (len - 2))) - len;
+    return (fnva_triple32(&hash_id, sizeof(hash_id)));
+}
+
+static uint32_t
+fnv1a_triple32(const void *buf, size_t len)
+{
+	uint32_t hash;
+
+	hash = fnva_32_buf(buf, len, FNV1_32_INIT);
+	return (triple32(hash));
 }

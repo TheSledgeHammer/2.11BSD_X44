@@ -261,10 +261,9 @@ art_newtable(struct art_table *parent)
 {
 	struct art_table *t;
 
-	//t = (struct art_table *)malloc(sizeof(*t), M_RTABLE, M_NOWAIT);
 	R_Malloc(t, struct art_table *, sizeof(*t));
 	if (t) {
-		bzero(t, sizeof(*t));
+		Bzero(t, sizeof(*t));
 #ifndef ART_BITLEN_CONSTANT
 		t->art_bitlen = ART_BITLEN;
 		if (parent) {
@@ -284,7 +283,7 @@ art_newtable(struct art_table *parent)
 static void
 art_deltable(struct art_table *t)
 {
-	free(t, M_RTABLE);
+	Free(t);
 #ifdef RADIX_ART_STAT
 	rtstat.rts_art_free++;
 	rtstat.rts_art_table--;
@@ -1187,9 +1186,7 @@ rn_art_init(void)
 }
 
 void
-rtable_art_init(af, addrsize)
-	int af;
-	int addrsize;
+rtable_art_init(int af, int addrsize)
 {
 	rt_tables[af]->rnh_addrsize = addrsize;
 }
