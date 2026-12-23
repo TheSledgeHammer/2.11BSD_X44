@@ -1327,7 +1327,7 @@ sap_hash(long type, long subnet, long subtran, int clazz)
         }
     }
     hash_id = (type_id + (subnet_id + (len - 1)) + (subtran_id + (len - 2)) + (class_id + (len - 2))) - len;
-    return (fnva_triple32(&hash_id, sizeof(hash_id)));
+    return (fnv1a_triple32(&hash_id, sizeof(hash_id)));
 }
 
 static uint32_t

@@ -119,9 +119,6 @@ struct radix_node_head {
 		    struct radix_node_head *head, struct radix_node nodes[]);
 	struct	radix_node *(*rnh_deladdr)	/* remove based on sockaddr */
 		(void *v, void *mask, struct radix_node_head *head);
-	struct	radix_node *(*rnh_deladdr_mpath)/* remove specific mpath node */
-		(void *v, void *mask, struct radix_node_head *head,
-			struct radix_node *rn);
 	struct	radix_node *(*rnh_delpkt)	/* remove based on packet hdr */
 		(void *v, void *mask, struct radix_node_head *head);
 	struct	radix_node *(*rnh_matchaddr)	/* locate based on sockaddr */
@@ -156,7 +153,7 @@ int
 struct radix_node
 	 *rn_addmask(void *, int, int),
 	 *rn_addroute(void *, void *, struct radix_node_head *, struct radix_node [2]),
-	 *rn_delete_mpath(void *, void *, struct radix_node_head *, struct radix_node *),
+	 *rn_delete1(void *, void *, struct radix_node_head *, struct radix_node *),
 	 *rn_delete(void *, void *, struct radix_node_head *),
 	 *rn_insert(void *, struct radix_node_head *, int *, struct radix_node [2]),
 	 *rn_lookup(void *, void *, struct radix_node_head *),

@@ -56,7 +56,10 @@ nsap_create(void)
 		return (NULL);
 	}
 	bzero((caddr_t)nsap, sizeof(*nsap));
-	sap_init(nsap->nsi_tree);
+	if (sap_init(nsap->nsi_tree) != 0) {
+		FREE(nsap, M_IFSAP);
+		return (NULL);
+	}
 	return (nsap);
 }
 
@@ -68,11 +71,18 @@ nsap_destroy(struct nsap_iso *nsap)
 	}
 }
 
+nsap_endpoint_create(struct nsap_iso *nsap)
+{
+	struct sap_endpoint *ep;
+
+	ep = sap_endpoint_create(nsap->nsi_tree, ep_id, so, priv);
+
+}
+
 void
 nsap_attach(struct nsap_iso *nsap, int sid, int af)
 {
 	struct nsap_iso *nsiiso;
-	struct nsapisohead *head;
 	struct sap_tree *tree;
 
 	nsiiso = nsap_create();

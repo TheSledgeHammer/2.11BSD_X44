@@ -297,6 +297,7 @@ art_getidx(u_int8_t *p, int off, int l)
 
 	if (l > 32)
 		panic("ART: l is too big in art_getidx");
+
 	p += (off / 8);
 	off %= 8;
 	v = (u_int32_t)p[0] << 24;
@@ -1045,14 +1046,14 @@ rn_art_addroute(void *v_arg, void *n_arg, struct radix_node_head *head,
 }
 
 struct radix_node *
-rn_art_delete_mpath(void *v_arg, void *netmask_arg, struct radix_node_head *head, struct radix_node *target)
+rn_art_delete1(void *v_arg, void *netmask_arg, struct radix_node_head *head, struct radix_node *target)
 {
     struct radix_node *rn;
 	u_int8_t *p;
 	int prefixlen;
 
 #ifdef RADIX_MPATH
-	rn = rn_delete_mpath(v_arg, netmask_arg, head, target);
+	rn = rn_delete1(v_arg, netmask_arg, head, target);
 #else
 	rn = rn_delete(v_arg, netmask_arg, head);
 #endif
@@ -1111,7 +1112,7 @@ rn_art_delete_mpath(void *v_arg, void *netmask_arg, struct radix_node_head *head
 struct radix_node *
 rn_art_delete(void *v_arg, void *netmask_arg, struct radix_node_head *head)
 {
-	return rn_art_delete_mpath(v_arg, netmask_arg, head, NULL);
+	return rn_art_delete1(v_arg, netmask_arg, head, NULL);
 }
 
 /* XXX should be integrated into struct domain */
@@ -1155,7 +1156,6 @@ rn_art_inithead(void **head, int off)
 	/* override */
 	rnh->art_radix_head.rnh_addaddr = rn_art_addroute;
 	rnh->art_radix_head.rnh_deladdr = rn_art_delete;
-	rnh->art_radix_head.rnh_deladdr_mpath = rn_art_delete_mpath;
 	rnh->art_radix_head.rnh_lookup = rn_art_lookup;
 	rnh->art_radix_head.rnh_matchaddr = rn_art_match;
 

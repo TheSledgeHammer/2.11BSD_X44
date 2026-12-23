@@ -664,9 +664,15 @@ rtrequest1(req, info, ret_nrt)
 			if (!rt) {
 				senderr(ESRCH);
 			}
-			if ((rn = rnh->rnh_deladdr_mpath(dst, netmask, rnh, rn)) == 0) {
+#ifdef RADIX_ART
+			if ((rn = rn_art_delete1(dst, netmask, rnh, rn)) == 0) {
 				senderr(ESRCH);
 			}
+#else
+			if ((rn = rn_delete1(dst, netmask, rnh, rn)) == 0) {
+				senderr(ESRCH);
+			}
+#endif
 		}
 #endif
 		if ((rt->rt_flags & RTF_CLONING) != 0) {
