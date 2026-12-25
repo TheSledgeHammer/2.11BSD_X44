@@ -75,6 +75,10 @@ __KERNEL_RCSID(0, "$NetBSD: if_compat.c,v 1.2 2008/06/18 09:06:27 yamt Exp $");
 
 #include <net/if.h>
 
+#ifdef RADIX_MPATH
+#include <net/radix_mpath.h>
+#endif
+
 #include <netinet/in.h>
 #include <netinet/in_var.h>
 
