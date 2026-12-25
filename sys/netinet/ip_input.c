@@ -126,6 +126,10 @@ __KERNEL_RCSID(0, "$NetBSD: ip_input.c,v 1.197.2.1 2004/05/28 07:25:05 tron Exp 
 #include <net/route.h>
 #include <net/pfil.h>
 
+#ifdef RADIX_ART
+#include <net/radix_art.h>
+#endif
+
 #include <netinet/in.h>
 #include <netinet/in_systm.h>
 #include <netinet/ip.h>
