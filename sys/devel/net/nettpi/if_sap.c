@@ -578,6 +578,27 @@ sap_endpoint_find_af(const struct sap_endpoint *ep, int af)
 	return (sap_endpoint_find(ep, sid));
 }
 
+struct sap_endpoint *
+sap_endpoint_lookup_af(struct sap_tree *tree, struct sockaddr_sap *sasap, int af)
+{
+	long type, subnet, subtran;
+	int sid, clazz;
+
+	if (sasap == NULL) {
+		return (EINVAL);
+	}
+
+	sid = sap_select_af_to_sid(af);
+	if (sid <= SAP_SID_UNKNOWN || sid >= SAP_SID_MAX) {
+		return (NULL);
+	}
+	type = sap_select_lookup_type(sid, af, sasap->sasap_type);
+	subnet = sap_select_lookup_subnet(sid, af, sasap->sasap_subnet);
+	subtran = sap_select_lookup_subtran(sid, af, sasap->sasap_subtran);
+	clazz = sap_select_lookup_class(sid, af, sasap->sasap_class);
+	return (sap_endpoint_lookup(tree, sasap, type, subnet, subtran, clazz, sid));
+}
+
 /*
  * Build a radix mask for sockaddr_sap.
  * prefix_octets: number of significant address octets in saa_addr (0..SAPLEN).

@@ -52,10 +52,10 @@ __KERNEL_RCSID(0, "$NetBSD: radix.c,v 1.20 2003/08/07 16:32:56 agc Exp $");
 #endif
 #include <sys/syslog.h>
 #include <net/radix.h>
-#if defined(RADIX_ART) && !defined(RADIX_MPATH)
+#if defined(RADIX_ART)
 #include <net/radix_art.h>
 #endif
-#if !defined(RADIX_ART) && defined(RADIX_MPATH)
+#if defined(RADIX_MPATH)
 #include <net/radix_mpath.h>
 #endif
 #endif
@@ -664,7 +664,7 @@ on2:
 }
 
 struct radix_node *
-rn_delete_mpath(void *v_arg, void *netmask_arg, struct radix_node_head *head, struct radix_node *rn)
+rn_delete1(void *v_arg, void *netmask_arg, struct radix_node_head *head, struct radix_node *rn)
 {
 	struct radix_node *t, *p, *x, *tt;
 	struct radix_mask *m, *saved_m, **mp;
@@ -856,7 +856,7 @@ out:
 struct radix_node *
 rn_delete(void *v_arg, void *netmask_arg, struct radix_node_head *head)
 {
-	return (rn_delete_mpath(v_arg, netmask_arg, head, NULL));
+	return (rn_delete1(v_arg, netmask_arg, head, NULL));
 }
 
 int
@@ -931,9 +931,9 @@ rnh_inithead(void **head, int off)
 int
 rn_inithead(void **head, int off)
 {
-#if defined(RADIX_ART) && !defined(RADIX_MPATH)
+#if defined(RADIX_ART)
 	return (rn_art_inithead(head, off));
-#elif !defined(RADIX_ART) && defined(RADIX_MPATH)
+#elif defined(RADIX_MPATH)
 	return (rn_mpath_inithead(head, off));
 #else
 	return (rnh_inithead(head, off));
@@ -957,7 +957,6 @@ rn_inithead0(struct radix_node_head *rnh, int off)
 	ttt->rn_key = rn_ones;
 	rnh->rnh_addaddr = rn_addroute;
 	rnh->rnh_deladdr = rn_delete;
-	rnh->rnh_deladdr_mpath = rn_delete_mpath;
 	rnh->rnh_matchaddr = rn_match;
 	rnh->rnh_lookup = rn_lookup;
 	rnh->rnh_walktree = rn_walktree;

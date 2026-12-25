@@ -71,12 +71,29 @@ nsap_destroy(struct nsap_iso *nsap)
 	}
 }
 
-nsap_endpoint_create(struct nsap_iso *nsap)
+int
+nsap_endpoint_create(struct nsap_iso *nsap, uint32_t ep_id, struct socket *so, void *priv, uint8_t prefix_octets, int af)
 {
 	struct sap_endpoint *ep;
+	int error;
 
 	ep = sap_endpoint_create(nsap->nsi_tree, ep_id, so, priv);
+	if (ep != NULL) {
+		error = sap_endpoint_insert_af(nsap->nsi_tree, ep, nsap->nsi_snsap, prefix_octets, af);
+		if (error != 0) {
+			return (error);
+		}
+	}
+	return (0);
+}
 
+void
+nsap_endpoint_destroy(struct nsap_iso *nsap, int af)
+{
+	ep =  sap_endpoint_lookup_af(nsap->nsi_tree, nsap->nsi_snsap, af);
+	if (ep != NULL) {
+		sap_endpoint_destroy(nsap->nsi_tree, ep);
+	}
 }
 
 void

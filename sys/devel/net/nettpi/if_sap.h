@@ -243,6 +243,7 @@ void sap_endpoint_destroy(struct sap_tree *, struct sap_endpoint *);
 int	sap_endpoint_insert_af(struct sap_tree *, struct sap_endpoint *, struct sockaddr_sap *, uint8_t, int);
 int	sap_endpoint_remove_af(struct sap_tree *, struct sap_endpoint *, int);
 struct sap_node *sap_endpoint_find_af(const struct sap_endpoint *, int);
+struct sap_endpoint *sap_endpoint_lookup_af(struct sap_tree *, struct sockaddr_sap *, int);
 
 /* sockaddr_sap & sap_addr helpers */
 uint8_t	sockaddr_sap_calc_len(const struct sockaddr_sap *);

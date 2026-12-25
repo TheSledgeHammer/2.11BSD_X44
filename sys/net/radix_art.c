@@ -179,10 +179,6 @@
 #define RADIX_ART_STAT
 #endif
 
-#ifdef RADIX_MPATH
-#error RADIX_ART cannot be used with RADIX_MPATH
-#endif
-
 #include "opt_radix.h"
 
 #include <sys/param.h>
@@ -214,17 +210,20 @@ static void art_printidx(struct art_table *, artidx_t);
 #endif
 static struct art_table *art_newtable(struct art_table *);
 static void art_deltable(struct art_table *);
-static inline artidx_t art_getidx(u_int8_t *, int, int);
-static artidx_t art_offset(u_int8_t *, int, int, struct art_table *);
-static struct radix_node *art_lookup(u_int8_t *, int, struct art_table *);
+static inline int art_getbytes(void *, struct radix_node_head *);
+static inline artidx_t art_getidx(u_int8_t *, int, int, int);
+static artidx_t art_offset(u_int8_t *, int, int, int, struct art_table *);
+static struct radix_node *art_lookup(u_int8_t *, int, int, struct art_table *);
 static inline void art_changeleaf(struct art_table *, artidx_t, void *, void *);
 static void art_change(struct art_table *, artidx_t, void *, void *);
-static int art_insert(u_int8_t *, int, struct art_table *, void *);
-static int art_gc(u_int8_t *, int, int, struct art_table *, struct art_table *, artidx_t);
-static int art_delete(u_int8_t *, int, struct art_table *, void *);
+static inline int art_slot_inherited(struct art_table *, artidx_t, void *);
+static int art_insert(u_int8_t *, int, int, struct art_table *, void *);
+static int art_gc_table(u_int8_t *, int, int, int, struct art_table *, struct art_table *, artidx_t, artidx_t);
+static int art_gc(u_int8_t *, int, int, int, struct art_table *, struct art_table *, artidx_t);
+static int art_delete(u_int8_t *, int, int, struct art_table *, void *);
 static int art_prefixlen(void *, struct radix_node_head *);
 #ifdef RADIX_MPATH
-static int art_replace(u_int8_t *, int, struct art_table *, void *, void *);
+static int art_replace(u_int8_t *, int, int, struct art_table *, void *, void *);
 #endif
 
 #if defined(RADIX_ART_TRACE) || defined(RADIX_ART_TEST)
@@ -290,31 +289,50 @@ art_deltable(struct art_table *t)
 #endif
 }
 
+static inline int
+art_getbytes(void *v_arg, struct radix_node_head *head)
+{
+	int bytes;
+
+	bytes = (int)(*(u_int8_t *)v_arg) - head->rnh_treetop->rn_off;
+	if (bytes < 0)
+		bytes = 0;
+	if (bytes > head->rnh_addrsize)
+		return head->rnh_addrsize;
+	return bytes;
+}
+
 static inline artidx_t
-art_getidx(u_int8_t *p, int off, int l)
+art_getidx(u_int8_t *p, int addrsize, int off, int l)
 {
 	u_int32_t v;
+	int byte, boff, bend;
 
 	if (l > 32)
 		panic("ART: l is too big in art_getidx");
 
-	p += (off / 8);
-	off %= 8;
+	byte = (off / 8);
+	if (byte >= addrsize) {
+		return (0);
+	}
+	p += byte;
+    boff = (off % 8);
+    bend = (boff + l);
 	v = (u_int32_t)p[0] << 24;
-	if (off + l > 8)
-		v |= (u_int32_t)p[1] << 16;
-	if (off + l > 16)
-		v |= (u_int32_t)p[2] << 8;
-	if (off + l > 24)
-		v |= (u_int32_t)p[3];
-	v <<= off;
+    if ((bend > 8) && (byte + 1 < addrsize))
+    	v |= (u_int32_t)p[1] << 16;
+    if ((bend > 16) && (byte + 2 < addrsize))
+    	v |= (u_int32_t)p[2] << 8;
+    if ((bend > 24) && (byte + 3 < addrsize))
+    	v |= (u_int32_t)p[3];
+	v <<= boff;
 	v >>= (32 - l);
 
 	return (artidx_t)v;
 }
 
 static artidx_t
-art_offset(u_int8_t *p, int offset, int prefixlen, struct art_table *t)
+art_offset(u_int8_t *p, int addrsize, int offset, int prefixlen, struct art_table *t)
 {
 	int l;
 	artidx_t v;
@@ -328,7 +346,7 @@ art_offset(u_int8_t *p, int offset, int prefixlen, struct art_table *t)
 	if (0 < l || l > art_bitlen(t))
 		panic("out of range in art_offset");
 #endif
-	v = art_getidx(p, offset, art_bitlen(t));
+	v = art_getidx(p, addrsize, offset, art_bitlen(t));
 	if (prefixlen == 0)
 		v = ART_BASEIDX;	/* base pointer */
 	else if (prefixlen < art_bitlen(t) && prefixlen > 0)
@@ -351,16 +369,17 @@ art_offset(u_int8_t *p, int offset, int prefixlen, struct art_table *t)
  * table has a loop (should not happen).
  */
 static struct radix_node *
-art_lookup(u_int8_t *p, int prefixlen, struct art_table *t)
+art_lookup(u_int8_t *p, int addrsize, int prefixlen, struct art_table *t)
 {
 	artidx_t v;
 	int forever;
 	struct radix_node *top;
-	int offset;
+	int offset, maxbits;
 
 	forever = (prefixlen < 0) ? 1 : 0;
 	top = NULL;
 	offset = 0;
+	maxbits = (addrsize * 8);
 
 #ifdef RADIX_ART_TRACE
 	printf("lookup start, %d: ", prefixlen);
@@ -372,7 +391,11 @@ again:
 #endif
 	if (art_asradix(t, ART_BASEIDX))
 		top = art_asradix(t, ART_BASEIDX);
-	v = art_offset(p, offset, forever ? -1 : prefixlen, t);
+
+	if (offset >= maxbits)
+		return top;
+
+	v = art_offset(p, addrsize, offset, forever ? -1 : prefixlen, t);
 
 #ifdef RADIX_ART_TRACE
 	art_printidx(t, v);
@@ -509,6 +532,21 @@ moveup:
 		goto moveon;
 }
 
+static inline int
+art_slot_inherited(struct art_table *t, artidx_t v, void *cur)
+{
+	void *val;
+
+	if ((cur == NULL) || (cur == &invalid_node))
+		return 1;
+	if (v <= ART_BASEIDX)
+		return 0;
+	if ((v >> 1) == ART_BASEIDX)
+		return 0;
+	val = art_asradix(t, v >> 1);
+	return (cur == val);
+}
+
 /*
  * Note on reference counting.
  * - we count ART_BASEIDX element into parent table.
@@ -517,14 +555,14 @@ moveup:
  * art_table[ART_BASEIDX] set, t's reference count is increased by 2 (not 1).
  */
 static int
-art_insert(u_int8_t *p, int prefixlen, struct art_table *t, void *n)
+art_insert(u_int8_t *p, int addrsize, int prefixlen, struct art_table *t, void *n)
 {
 	artidx_t v;
 	struct art_table *child;
 	int offset = 0;
 
 again:
-	v = art_offset(p, offset, prefixlen, t);
+	v = art_offset(p, addrsize, offset, prefixlen, t);
 	if (prefixlen == 0) {
 		/*
 		 * special case for prefixlen == 0.
@@ -591,11 +629,13 @@ again:
 			child = art_astable(t, v);
 			art_setradix(child, ART_BASEIDX, n);
 			/* increase refcnt in parent */
-			art_inccount(t);
+			if (art_slot_inherited(t, v, cur))
+				art_inccount(t);
 			break;
 		case ART_RADIX:
 			art_setradix(t, v, n);
-			art_inccount(t);
+			if (art_slot_inherited(t, v, cur))
+				art_inccount(t);
 			break;
 #ifdef DIAGNOSTIC
 		default:
@@ -609,22 +649,28 @@ again:
 			panic("intermediate node has a illegal value");
 #endif
 		art_change(t, v, art_asradix(t, v), n);
-		art_inccount(t);
+		if (art_slot_inherited(t, v, cur))
+			art_inccount(t);
 	}
 	return 0;
 }
 
 static int
-art_gc(u_int8_t *p, int offset, int prefixlen, struct art_table *t,
+art_gc_table(u_int8_t *p, int addrsize, int offset, int prefixlen, struct art_table *t, struct art_table *parent, artidx_t pv, artidx_t v)
+{
+	return art_gc(p, addrsize, offset + art_bitlen(t), prefixlen - art_bitlen(t), art_astable(t, v), t, v);
+}
+
+static int
+art_gc(u_int8_t *p, int addrsize, int offset, int prefixlen, struct art_table *t,
 	struct art_table *parent, artidx_t pv)
 {
 	artidx_t v;
 
-	v = art_offset(p, offset, prefixlen, t);
+	v = art_offset(p, addrsize, offset, prefixlen, t);
 	switch (art_type(t, v)) {
 	case ART_TABLE:
-		(void)art_gc(p, offset + art_bitlen(t),
-		    prefixlen - art_bitlen(t), art_astable(t, v), t, v);
+		(void)art_gc_table(p, addrsize, offset, prefixlen, t, parent, pv, v);
 		/* FALLTHROUGH */
 	case ART_RADIX:
 		if (art_count(t) != 0)
@@ -652,7 +698,7 @@ art_gc(u_int8_t *p, int offset, int prefixlen, struct art_table *t,
 }
 
 static int
-art_delete(u_int8_t *p0, int prefixlen0, struct art_table *t0, void *o)
+art_delete(u_int8_t *p0, int addrsize, int prefixlen0, struct art_table *t0, void *o)
 {
 	artidx_t v;
 	struct art_table *child;
@@ -670,7 +716,7 @@ art_delete(u_int8_t *p0, int prefixlen0, struct art_table *t0, void *o)
 	parent = NULL;
 
 again:
-	v = art_offset(p, offset, prefixlen, t);
+	v = art_offset(p, addrsize, offset, prefixlen, t);
 
 	switch (art_type(t, v)) {
 	case ART_RADIX:
@@ -776,7 +822,7 @@ done:
 	 * original algorithm combines GC part into deletion, however,
 	 * it seemed overly complex and not very readable.
 	 */
-	art_gc(p0, 0, prefixlen0, t0, NULL, 0);
+	art_gc(p0, addrsize, 0, prefixlen0, t0, NULL, 0);
 	return 0;
 }
 
@@ -853,14 +899,14 @@ art_prefixlen(void *m_arg, struct radix_node_head *head)
 
 #ifdef RADIX_MPATH
 static int
-art_replace(u_int8_t *p, int prefixlen, struct art_table *t, void *o, void *n)
+art_replace(u_int8_t *p, int addrsize, int prefixlen, struct art_table *t, void *o, void *n)
 {
 	artidx_t v;
 	struct art_table *child;
 	int offset = 0;
 
 again:
-	v = art_offset(p, offset, prefixlen, t);
+	v = art_offset(p, addrsize, offset, prefixlen, t);
 	if (prefixlen == 0) {
 		if (art_asradix(t, ART_BASEIDX) != o) {
 			return -1;
@@ -907,7 +953,7 @@ struct radix_node *
 rn_art_lookup(void *v_arg, void *m_arg, struct radix_node_head *head)
 {
 	u_int8_t *p;
-	int prefixlen;
+	int prefixlen, keybytes;
 	struct radix_node *rn1, *rn2;
 
 #ifdef RADIX_ART_TRACE
@@ -936,10 +982,11 @@ rn_art_lookup(void *v_arg, void *m_arg, struct radix_node_head *head)
 #endif
 
 	p = (u_int8_t *)v_arg;
+	keybytes = art_getbytes(v_arg, head);
 #ifdef RADIX_ART_STAT
 	rtstat.rts_art_lookups++;
 #endif
-	rn1 = art_lookup(p + head->rnh_treetop->rn_off, prefixlen,
+	rn1 = art_lookup(p + head->rnh_treetop->rn_off, keybytes, prefixlen,
 	    ((struct art_node_head *)head)->art_top);
 #ifndef RADIX_ART_TEST
 	if (rn1 != &invalid_node)
@@ -985,7 +1032,7 @@ rn_art_addroute(void *v_arg, void *n_arg, struct radix_node_head *head,
 	struct radix_node treenodes[2])
 {
 	u_int8_t *p;
-	int prefixlen;
+	int prefixlen, keybytes;
 	struct radix_node *rn;
 #ifdef RADIX_MPATH
 	struct radix_node *parent;
@@ -1036,7 +1083,8 @@ rn_art_addroute(void *v_arg, void *n_arg, struct radix_node_head *head,
 #endif
 	{
 		p = (u_int8_t *)v_arg;
-		if (art_insert(p + head->rnh_treetop->rn_off, prefixlen,
+		keybytes = art_getbytes(v_arg, head);
+		if (art_insert(p + head->rnh_treetop->rn_off, keybytes, prefixlen,
 		    ((struct art_node_head *)head)->art_top, rn) != 0) {
 			printf("ART routing table reached limit\n");
 		}
@@ -1050,7 +1098,7 @@ rn_art_delete1(void *v_arg, void *netmask_arg, struct radix_node_head *head, str
 {
     struct radix_node *rn;
 	u_int8_t *p;
-	int prefixlen;
+	int prefixlen, keybytes;
 
 #ifdef RADIX_MPATH
 	rn = rn_delete1(v_arg, netmask_arg, head, target);
@@ -1078,12 +1126,13 @@ rn_art_delete1(void *v_arg, void *netmask_arg, struct radix_node_head *head, str
 		}
 
 		p = (u_int8_t *)v_arg;
+		keybytes = art_getbytes(v_arg, head);
 #ifdef RADIX_MPATH
 		if (rn_mpath_capable(head)) {
 			if ((rn->rn_dupedkey != NULL) &&
 					(rn->rn_dupedkey->rn_mask == rn->rn_mask)) {
 				(void)art_replace(p + head->rnh_treetop->rn_off,
-						prefixlen, ((struct art_node_head *)head)->art_top,
+						keybytes, prefixlen, ((struct art_node_head *)head)->art_top,
 						rn, rn->rn_dupedkey);
 				return rn;
 			}
@@ -1093,7 +1142,7 @@ rn_art_delete1(void *v_arg, void *netmask_arg, struct radix_node_head *head, str
 			}
 		}
 #endif
-		if (art_delete(p + head->rnh_treetop->rn_off, prefixlen,
+		if (art_delete(p + head->rnh_treetop->rn_off, keybytes, prefixlen,
 		    ((struct art_node_head *)head)->art_top, rn) != 0) {
 #ifndef RADIX_ART_TRACE
 			printf("ART routing table deletion failed\n");

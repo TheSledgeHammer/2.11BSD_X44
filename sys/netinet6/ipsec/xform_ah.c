@@ -577,9 +577,13 @@ ah_hash_init(state, sav, thash)
 	struct secasvar *sav;
 	const struct auth_hash *thash;
 {
-	if (!state) {
+	if (state == NULL) {
 		panic("xform_ah_init: what?");
 		return (ENOBUFS);
+	}
+
+	if (sav->alg_auth == SADB_X_AALG_NULL) {
+		return (0);
 	}
 
 	state->xs_sav = sav;
@@ -589,8 +593,10 @@ ah_hash_init(state, sav, thash)
 	}
 
 	(*thash->Init)(state->xs_ctx);
-	if (state->xs_sav) {
-		(void)(*thash->Update)(state->xs_ctx, _KEYBUF(sav->key_auth), _KEYLEN(sav->key_auth));
+	if ((state->xs_sav != NULL) && (thash->Setkey != NULL)
+			&& (sav->key_auth != NULL)) {
+		(*thash->Setkey)(state->xs_ctx, _KEYBUF(sav->key_auth),
+				_KEYLEN(sav->key_auth));
 	}
 	return (0);
 }
@@ -603,10 +609,11 @@ ah_hash_update(state, sav, thash, buf, len)
 	const u_int8_t *buf;
 	u_int16_t len;
 {
-	if (!state || !state->xs_ctx) {
+	if ((state == NULL) || (state->xs_ctx == NULL)
+			|| (sav->alg_auth == SADB_X_AALG_NULL)) {
 		panic("xform_ah_update: what?");
 	}
-	(void)(*thash->Update)(state->xs_ctx, buf, len);
+	(void) (*thash->Update)(state->xs_ctx, buf, len);
 }
 
 void
@@ -617,49 +624,21 @@ ah_hash_result(state, sav, thash, addr, len)
 	u_int8_t *addr;
 	size_t len;
 {
-	u_int8_t digest[64];
+	u_int8_t digest[AH_MAXSUMSIZE];
 
-	if (!state || !state->xs_ctx) {
+	if (sav->alg_auth == SADB_X_AALG_NULL) {
+		return;
+	}
+
+	if ((state == NULL) || (state->xs_ctx == NULL)) {
 		panic("xform_ah_result: what?");
 	}
 
-	switch (sav->alg_auth) {
-	case SADB_X_AALG_NULL:
-		return;
-	case SADB_X_AALG_MD5:
-	case SADB_X_AALG_SHA:
-		if (state->xs_sav) {
-			(*thash->Update)(state->xs_ctx, _KEYBUF(sav->key_auth), _KEYLEN(sav->key_auth));
-		}
-		(*thash->Final)(digest, state->xs_ctx);
-		break;
-	case SADB_AALG_MD5HMAC:
-	case SADB_AALG_SHA1HMAC:
-		(*thash->Final)(digest, state->xs_ctx);
-		(*thash->Init)(state->xs_ctx);
-		(*thash->Update)(state->xs_ctx, _KEYBUF(sav->key_auth), _KEYLEN(sav->key_auth));
-		(*thash->Update)(state->xs_ctx, _KEYBUF(sav->key_auth), _KEYLEN(sav->key_auth));
-		(*thash->Final)(digest, state->xs_ctx);
-		break;
-	case SADB_X_AALG_RIPEMD160HMAC:
-	case SADB_X_AALG_SHA2_256:
-	case SADB_X_AALG_SHA2_384:
-	case SADB_X_AALG_SHA2_512:
-		(*thash->Final)(digest, state->xs_ctx);
-		bzero(state->xs_ctx, sizeof(*state->xs_ctx));
-		(*thash->Init)(state->xs_ctx);
-		(*thash->Update)(state->xs_ctx, _KEYBUF(sav->key_auth), _KEYLEN(sav->key_auth));
-		(*thash->Update)(state->xs_ctx, _KEYBUF(sav->key_auth), _KEYLEN(sav->key_auth));
-		(*thash->Final)(digest, state->xs_ctx);
-		break;
-	case SADB_X_AALG_AES_XCBC_MAC:
-		(*thash->Final)(digest, state->xs_ctx);
-		break;
-	default:
-		return;
-	}
-	bcopy(digest, addr, sizeof(digest) > len ? len : sizeof(digest));
+	(*thash->Final)(digest, state->xs_ctx);
+	bcopy(digest, addr, MIN(thash->hashsize, len));
+	bzero(state->xs_ctx, thash->ctxsize);
 	free(state->xs_ctx, M_TEMP);
+	state->xs_ctx = NULL;
 }
 
 /*------------------------------------------------------------*/
