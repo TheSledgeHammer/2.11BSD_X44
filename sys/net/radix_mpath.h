@@ -40,6 +40,8 @@
 /*
  * Radix tree API with multipath support
  */
+struct radix_node;
+struct radix_node_head;
 struct route;
 struct rtentry;
 struct sockaddr;

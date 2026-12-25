@@ -189,6 +189,9 @@
 #include <sys/syslog.h>
 #include <net/radix.h>
 #include <net/radix_art.h>
+#ifdef RADIX_MPATH
+#include <net/radix_mpath.h>
+#endif
 
 /* peep radix.c */
 extern int	max_keylen;
@@ -559,6 +562,7 @@ art_insert(u_int8_t *p, int addrsize, int prefixlen, struct art_table *t, void *
 {
 	artidx_t v;
 	struct art_table *child;
+    void *cur;
 	int offset = 0;
 
 again:
@@ -568,8 +572,10 @@ again:
 		 * special case for prefixlen == 0.
 		 * update base pointer for the table.  done.
 		 */
+        cur = art_asradix(t, ART_BASEIDX);
 		art_setradix(t, ART_BASEIDX, n);
-		art_inccount(t);	/*XXX*/
+        if ((cur == NULL) || (cur == &invalid_node))
+    		art_inccount(t);	/*XXX*/
 		return 0;
 	} else if (prefixlen > art_bitlen(t)) {
 		/*
@@ -626,6 +632,7 @@ again:
 	if (art_leaf(t, v)) {
 		switch (art_type(t, v)) {
 		case ART_TABLE:
+            cur = art_asradix(t, v);
 			child = art_astable(t, v);
 			art_setradix(child, ART_BASEIDX, n);
 			/* increase refcnt in parent */
@@ -633,6 +640,7 @@ again:
 				art_inccount(t);
 			break;
 		case ART_RADIX:
+            cur = art_asradix(t, v);
 			art_setradix(t, v, n);
 			if (art_slot_inherited(t, v, cur))
 				art_inccount(t);
@@ -648,6 +656,7 @@ again:
 		if (art_type(t, v) != ART_RADIX)
 			panic("intermediate node has a illegal value");
 #endif
+        cur = art_asradix(t, v);
 		art_change(t, v, art_asradix(t, v), n);
 		if (art_slot_inherited(t, v, cur))
 			art_inccount(t);

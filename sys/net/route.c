@@ -124,6 +124,9 @@ __KERNEL_RCSID(0, "$NetBSD: route.c,v 1.58 2003/08/07 16:32:57 agc Exp $");
 #ifdef RADIX_ART
 #include <net/radix_art.h>
 #endif
+#ifdef RADIX_MPATH
+#include <net/radix_mpath.h>
+#endif
 	
 #ifdef NS
 #include <netns/ns.h>
