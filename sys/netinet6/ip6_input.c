@@ -92,6 +92,9 @@ __KERNEL_RCSID(0, "$NetBSD: ip6_input.c,v 1.73.2.1.4.3 2007/06/04 19:26:07 bouye
 #ifdef PFIL_HOOKS
 #include <net/pfil.h>
 #endif
+#ifdef RADIX_ART
+#include <net/radix_art.h>
+#endif
 
 #include <netinet/in.h>
 #include <netinet/in_systm.h>

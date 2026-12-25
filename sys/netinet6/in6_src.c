@@ -81,7 +81,9 @@ __KERNEL_RCSID(0, "$NetBSD: in6_src.c,v 1.18 2003/12/10 11:46:33 itojun Exp $");
 
 #include <net/if.h>
 #include <net/route.h>
-
+#ifdef RADIX_MPATH
+#include <net/radix_mpath.h>
+#endif
 #include <netinet/in.h>
 #include <netinet/in_var.h>
 #include <netinet/in_systm.h>
