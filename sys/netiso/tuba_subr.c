@@ -115,11 +115,11 @@ struct sockaddr_iso tuba_addrs[2] = {
 #define TUBAHDRSIZE 	((LLC)+(CLNP_FIXED)+(ADDRESSES)+(CLNP_SEGMENT)+(TCP))
 
 #ifdef INET
-static void tuba_ip4_cksum(struct mbuf *, struct sockaddr_iso *, struct sockaddr_iso *, struct ip *, struct tcphdr *, int, u_long, u_long);
+static int tuba_ip4_cksum(struct mbuf *, struct sockaddr_iso *, struct sockaddr_iso *, struct ip *, struct tcphdr *, int, u_long, u_long);
 #endif
 
 #ifdef INET6
-static void tuba_ip6_cksum(struct mbuf *, struct sockaddr_iso *, struct sockaddr_iso *, struct ip6_hdr *, struct tcphdr *, int, u_long, u_long);
+static int tuba_ip6_cksum(struct mbuf *, struct sockaddr_iso *, struct sockaddr_iso *, struct ip6_hdr *, struct tcphdr *, int, u_long, u_long);
 #endif
 
 /*
@@ -360,9 +360,11 @@ tuba4_mbuf(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *dst, i
 	}
 }
 
-static void
+static int
 tuba_ip4_cksum(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *dst, struct ip *ip, struct tcphdr *th, int tlen, u_long lindex, u_long findex)
 {
+	u_short cksum, saved_cksum;
+
 	ip->ip_dst.s_addr = tuba_table[lindex]->tc_sum;
 	if (dst->siso_nlen & 1) {
 		ip->ip_src.s_addr = tuba_table[findex]->tc_sum;
@@ -371,13 +373,19 @@ tuba_ip4_cksum(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *ds
 	}
 	ip->ip_p = ISOPROTO_TCP;
 	ip->ip_len = htons((u_short)tlen);
-	if (th->th_sum == in4_cksum(m, ISOPROTO_TCP, sizeof(struct ip), m->m_pkthdr.len)) {
+
+	saved_cksum = th->th_sum;
+	th->th_sum = 0;
+	cksum = in4_cksum(m, ISOPROTO_TCP, sizeof(struct ip), tlen);
+	th->th_sum = cksum;
+	if (saved_cksum != cksum) {
 		tcpstat.tcps_rcvbadsum++;
 		m_freem(m);
-		return;
+		return (-1);
 	}
 	ip->ip_src.s_addr = findex;
 	ip->ip_dst.s_addr = lindex;
+	return (0);
 }
 
 int
@@ -449,8 +457,7 @@ tuba4_tcp_input(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *d
 		tcpstat.tcps_rcvshort++;
 		return (-1);
 	}
-	tuba_ip4_cksum(m, src, dst, ip, th, tlen, lindex, findex);
-	return (0);
+	return (tuba_ip4_cksum(m, src, dst, ip, th, tlen, lindex, findex));
 }
 
 #ifdef notyet
@@ -564,9 +571,13 @@ tuba6_mbuf(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *dst, i
 	}
 }
 
-static void
+static int
 tuba_ip6_cksum(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *dst, struct ip6_hdr *ip6, struct tcphdr *th, int tlen, u_long lindex, u_long findex)
 {
+	u_short cksum, saved_cksum;
+
+	bzero(&ip6->ip6_src, sizeof(ip6->ip6_src));
+	bzero(&ip6->ip6_dst, sizeof(ip6->ip6_dst));
 	ip6->ip6_dst.s6_addr32[3] = tuba_table[lindex]->tc_sum;
 	if (dst->siso_nlen & 1) {
 		ip6->ip6_src.s6_addr32[3] = tuba_table[findex]->tc_sum;
@@ -575,13 +586,22 @@ tuba_ip6_cksum(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *ds
 	}
 	ip6->ip6_nxt = ISOPROTO_TCP;
 	ip6->ip6_plen = htons((u_short)tlen);
-	if (th->th_sum == in6_cksum(m, ISOPROTO_TCP, sizeof(struct ip6_hdr), m->m_pkthdr.len)) {
+
+	saved_cksum = th->th_sum;
+	th->th_sum = 0;
+	cksum = in6_cksum(m, ISOPROTO_TCP, sizeof(struct ip6_hdr), tlen);
+	th->th_sum = cksum;
+	if (saved_cksum != cksum) {
 		tcpstat.tcps_rcvbadsum++;
 		m_freem(m);
-		return;
+		return (-1);
 	}
+
+	bzero(&ip6->ip6_src, sizeof(ip6->ip6_src));
+	bzero(&ip6->ip6_dst, sizeof(ip6->ip6_dst));
 	ip6->ip6_src.s6_addr32[3] = findex;
 	ip6->ip6_dst.s6_addr32[3] = lindex;
+	return (0);
 }
 
 int
@@ -684,8 +704,7 @@ tuba6_tcp_input(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *d
 		/* XXX stat */
 		return (1);
 	}
-	tuba_ip6_cksum(m, src, dst, ip6, th, tlen, lindex, findex);
-	return (0);
+	return (tuba_ip6_cksum(m, src, dst, ip6, th, tlen, lindex, findex));
 }
 
 #ifdef notyet

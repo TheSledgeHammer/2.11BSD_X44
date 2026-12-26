@@ -76,9 +76,12 @@ tuba_timer(void *v)
 	timelimit = time.tv_sec - arpt_keep;
 	for (i = tuba_table_size; i > 0; i--) {
 		tc = tuba_table[i];
+		if (tc == NULL) {
+			continue;
+		}
 		if ((tc->tc_refcnt == 0) && (tc->tc_time < timelimit)) {
-			tuba_table[i] = 0;
-			rn_delete(&tc->tc_siso.siso_addr, NULL, tuba_tree);
+			tuba_table[i] = NULL;
+			rn_delete(&tc->tc_addr, NULL, tuba_tree);
 			Free(tc);
 		}
 		callout_schedule(&tc->tc_callout, arpt_prune * hz);
@@ -99,7 +102,7 @@ tuba_table_init(void)
 	bzero(tc, sizeof(*tc));
 	callout_init(&tc->tc_callout);
 	callout_setfunc(&tc->tc_callout, tuba_timer, tc);
-	//timeout(tuba_timer, (caddr_t)0, arpt_prune * hz);
+	callout_schedule(&tc->tc_callout, arpt_prune * hz);
 }
 
 int

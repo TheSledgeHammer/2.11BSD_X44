@@ -88,7 +88,7 @@ void tuba_slowtimo(void);
 int tuba4_pcbconnect(void *, struct mbuf *);
 void tuba4_mbuf(struct mbuf *, struct sockaddr_iso *, struct sockaddr_iso *, int,
 		int, size_t);
-int tuba4_tcp_ouput(struct mbuf *, struct tcpcb *);
+int tuba4_tcp_output(struct mbuf *, struct tcpcb *);
 int tuba4_tcp_input(struct mbuf *, struct sockaddr_iso *, struct sockaddr_iso *,
 		struct ip *, struct tcphdr *, int, int, u_long, u_long);
 #endif

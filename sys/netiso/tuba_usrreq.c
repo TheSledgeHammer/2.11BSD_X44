@@ -108,10 +108,10 @@ int
 tuba_usrreq(struct socket *so, int req, struct mbuf *m, struct mbuf *nam, struct mbuf *control, struct proc *p)
 {
 #ifdef INET
-	struct inpcb *inp;
+	struct inpcb *inp = NULL;
 #endif
 #ifdef INET6
-	struct in6pcb *in6p;
+	struct in6pcb *in6p = NULL;
 #endif
 	struct isopcb *isop = NULL;
 	struct tcpcb *tp = NULL;
