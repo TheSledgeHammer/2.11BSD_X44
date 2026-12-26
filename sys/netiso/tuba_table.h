@@ -86,7 +86,7 @@ void tuba_slowtimo(void);
 
 #ifdef INET
 int tuba4_pcbconnect(void *, struct mbuf *);
-void tuba4_mbuf(struct mbuf *, struct sockaddr_iso *, struct sockaddr_iso *, int,
+void tuba4_mbuf(struct mbuf **, struct sockaddr_iso *, struct sockaddr_iso *, int,
 		int, size_t);
 int tuba4_tcp_output(struct mbuf *, struct tcpcb *);
 int tuba4_tcp_input(struct mbuf *, struct sockaddr_iso *, struct sockaddr_iso *,
@@ -94,7 +94,7 @@ int tuba4_tcp_input(struct mbuf *, struct sockaddr_iso *, struct sockaddr_iso *,
 #endif
 #ifdef INET6
 int tuba6_pcbconnect(void *, struct mbuf *);
-void tuba6_mbuf(struct mbuf *, struct sockaddr_iso *, struct sockaddr_iso *, int,
+void tuba6_mbuf(struct mbuf **, struct sockaddr_iso *, struct sockaddr_iso *, int,
 		int, size_t);
 int tuba6_tcp_output(struct mbuf *, struct tcpcb *);
 int tuba6_tcp_input(struct mbuf *, struct sockaddr_iso *, struct sockaddr_iso *,

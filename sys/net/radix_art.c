@@ -319,15 +319,15 @@ art_getidx(u_int8_t *p, int addrsize, int off, int l)
 		return (0);
 	}
 	p += byte;
-    boff = (off % 8);
-    bend = (boff + l);
+	boff = (off % 8);
+	bend = (boff + l);
 	v = (u_int32_t)p[0] << 24;
-    if ((bend > 8) && (byte + 1 < addrsize))
-    	v |= (u_int32_t)p[1] << 16;
-    if ((bend > 16) && (byte + 2 < addrsize))
-    	v |= (u_int32_t)p[2] << 8;
-    if ((bend > 24) && (byte + 3 < addrsize))
-    	v |= (u_int32_t)p[3];
+	if ((bend > 8) && (byte + 1 < addrsize))
+		v |= (u_int32_t)p[1] << 16;
+	if ((bend > 16) && (byte + 2 < addrsize))
+		v |= (u_int32_t)p[2] << 8;
+	if ((bend > 24) && (byte + 3 < addrsize))
+		v |= (u_int32_t)p[3];
 	v <<= boff;
 	v >>= (32 - l);
 
@@ -562,7 +562,7 @@ art_insert(u_int8_t *p, int addrsize, int prefixlen, struct art_table *t, void *
 {
 	artidx_t v;
 	struct art_table *child;
-    void *cur;
+	void *cur;
 	int offset = 0;
 
 again:
@@ -572,10 +572,10 @@ again:
 		 * special case for prefixlen == 0.
 		 * update base pointer for the table.  done.
 		 */
-        cur = art_asradix(t, ART_BASEIDX);
+		cur = art_asradix(t, ART_BASEIDX);
 		art_setradix(t, ART_BASEIDX, n);
-        if ((cur == NULL) || (cur == &invalid_node))
-    		art_inccount(t);	/*XXX*/
+		if ((cur == NULL) || (cur == &invalid_node))
+			art_inccount(t); /*XXX*/
 		return 0;
 	} else if (prefixlen > art_bitlen(t)) {
 		/*
@@ -632,7 +632,7 @@ again:
 	if (art_leaf(t, v)) {
 		switch (art_type(t, v)) {
 		case ART_TABLE:
-            cur = art_asradix(t, v);
+			cur = art_asradix(t, v);
 			child = art_astable(t, v);
 			art_setradix(child, ART_BASEIDX, n);
 			/* increase refcnt in parent */
@@ -640,7 +640,7 @@ again:
 				art_inccount(t);
 			break;
 		case ART_RADIX:
-            cur = art_asradix(t, v);
+			cur = art_asradix(t, v);
 			art_setradix(t, v, n);
 			if (art_slot_inherited(t, v, cur))
 				art_inccount(t);
@@ -656,7 +656,7 @@ again:
 		if (art_type(t, v) != ART_RADIX)
 			panic("intermediate node has a illegal value");
 #endif
-        cur = art_asradix(t, v);
+		cur = art_asradix(t, v);
 		art_change(t, v, art_asradix(t, v), n);
 		if (art_slot_inherited(t, v, cur))
 			art_inccount(t);
@@ -801,8 +801,7 @@ again:
 			 * copy parent value from the edge of the parent table,
 			 * into the base index of child table
 			 */
-			art_setradix(child, ART_BASEIDX,
-			    art_asradix(t, v >> 1));
+			art_setradix(child, ART_BASEIDX, art_asradix(t, v >> 1));
 			/* decrease refcnt in parent */
 			art_deccount(t);
 		} else {
@@ -1105,7 +1104,7 @@ rn_art_addroute(void *v_arg, void *n_arg, struct radix_node_head *head,
 struct radix_node *
 rn_art_delete1(void *v_arg, void *netmask_arg, struct radix_node_head *head, struct radix_node *target)
 {
-    struct radix_node *rn;
+	struct radix_node *rn;
 	u_int8_t *p;
 	int prefixlen, keybytes;
 

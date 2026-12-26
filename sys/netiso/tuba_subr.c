@@ -312,8 +312,10 @@ tuba4_pcbconnect(void *v, struct mbuf *nam)
 }
 
 void
-tuba4_mbuf(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *dst, int len, int off, size_t size)
+tuba4_mbuf(struct mbuf **mp, struct sockaddr_iso *src, struct sockaddr_iso *dst, int len, int off, size_t size)
 {
+	struct mbuf *m = *mp;
+
 	m->m_data -= sizeof(struct ip);
 	m->m_len += sizeof(struct ip);
 	m->m_pkthdr.len += sizeof(struct ip);
@@ -336,6 +338,7 @@ tuba4_mbuf(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *dst, i
 		if (m == 0) {
 			m = m0;
 			m_freem(m);
+			*mp = NULL;
 			return;
 		}
 		m->m_next = m0;
@@ -347,6 +350,7 @@ tuba4_mbuf(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *dst, i
 			m = m_pullup(m, size);
 			if (m == 0) {
 				tcpstat.tcps_rcvshort++;
+				*mp = NULL;
 				return;
 			}
 		} else {
@@ -357,6 +361,7 @@ tuba4_mbuf(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *dst, i
 			m0->m_data += size;
 			m->m_len = size;
 		}
+		*mp = m;
 	}
 }
 
@@ -523,8 +528,10 @@ tuba6_pcbconnect(void *v, struct mbuf *nam)
 }
 
 void
-tuba6_mbuf(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *dst, int len, int off, size_t size)
+tuba6_mbuf(struct mbuf **mp, struct sockaddr_iso *src, struct sockaddr_iso *dst, int len, int off, size_t size)
 {
+	struct mbuf *m = *mp;
+
 	m->m_data -= sizeof(struct ip6_hdr);
 	m->m_len += sizeof(struct ip6_hdr);
 	m->m_pkthdr.len += sizeof(struct ip6_hdr);
@@ -544,9 +551,10 @@ tuba6_mbuf(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *dst, i
 	if (off || len < sizeof(struct tcphdr)) {
 		struct mbuf *m0 = m;
 		MGETHDR(m, M_DONTWAIT, MT_DATA);
-		if (m == 0) {
+		if (m == NULL) {
 			m = m0;
 			m_freem(m);
+			*mp = NULL;
 			return;
 		}
 		m->m_next = m0;
@@ -556,8 +564,9 @@ tuba6_mbuf(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *dst, i
 		if (len < sizeof(struct tcphdr)) {
 			m->m_len = 0;
 			m = m_pullup(m, size);
-			if (m == 0) {
+			if (m == NULL) {
 				tcpstat.tcps_rcvshort++;
+				*mp = NULL;
 				return;
 			}
 		} else {
@@ -568,6 +577,7 @@ tuba6_mbuf(struct mbuf *m, struct sockaddr_iso *src, struct sockaddr_iso *dst, i
 			m0->m_data += size;
 			m->m_len = size;
 		}
+		*mp = m;
 	}
 }
 

@@ -1352,39 +1352,31 @@ bpf_do_filter(struct bpf_d *d, u_char *pkt, u_int pktlen, u_int snaplen, void *(
 		if (filter_count == 0) {
 			if ((d->bd_fbuf == 0) || (d->bd_dcount > 0)) {
 				nbpf_filtncatch(d->bd_nbpf, pkt, pktlen, snaplen, cpfn, &do_wakeup);
-				/* Check NBPF and BPF caught and dropped packet counters to prevent counting the same packet twice */
-				/* check if nbpf caught the packet */
-				if ((d->bd_nbpf->nbd_caught == 1) && (ccount == d->bd_ccount)) {
-					++d->bd_ccount;
-					d->bd_nbpf->nbd_caught = 0;
-				}
-				/* check if nbpf dropped the packet */
-				if ((d->bd_nbpf->nbd_dropped == 1) && (dcount == d->bd_dcount)) {
-					++d->bd_dcount;
-					d->bd_nbpf->nbd_dropped = 0;
-				}
-				if (do_wakeup) {
-					bpf_wakeup(d);
-				}
+				goto caught;
 			}
+			return;
 		} else {
 			if ((d->bd_dcount > 0)) {
 				nbpf_filtncatch(d->bd_nbpf, pkt, pktlen, snaplen, cpfn, &do_wakeup);
-				/* Check NBPF and BPF caught and dropped packet counters to prevent counting the same packet twice */
-				/* check if nbpf caught the packet */
-				if ((d->bd_nbpf->nbd_caught == 1) && (ccount == d->bd_ccount)) {
-					++d->bd_ccount;
-					d->bd_nbpf->nbd_caught = 0;
-				}
-				/* check if nbpf dropped the packet */
-				if ((d->bd_nbpf->nbd_dropped == 1) && (dcount == d->bd_dcount)) {
-					++d->bd_dcount;
-					d->bd_nbpf->nbd_dropped = 0;
-				}
-				if (do_wakeup) {
-					bpf_wakeup(d);
-				}
+				goto caught;
 			}
+			return;
+		}
+
+caught:
+		/* Check NBPF and BPF caught and dropped packet counters to prevent counting the same packet twice */
+		/* check if nbpf caught the packet */
+		if ((d->bd_nbpf->nbd_caught == 1) && (ccount == d->bd_ccount)) {
+			++d->bd_ccount;
+			d->bd_nbpf->nbd_caught = 0;
+		}
+		/* check if nbpf dropped the packet */
+		if ((d->bd_nbpf->nbd_dropped == 1) && (dcount == d->bd_dcount)) {
+			++d->bd_dcount;
+			d->bd_nbpf->nbd_dropped = 0;
+		}
+		if (do_wakeup) {
+			bpf_wakeup(d);
 		}
 	}
 #endif /* NBPF */

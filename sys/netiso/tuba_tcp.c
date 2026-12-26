@@ -152,8 +152,17 @@ tuba_tcp_input(struct mbuf *m, ...)
 	src = va_arg(ap, struct sockaddr_iso *);
 	dst = va_arg(ap, struct sockaddr_iso *);
 	toff = va_arg(ap, int);
-	(void)va_arg(ap, int);		/* ignore value, advance ap */
+	af = va_arg(ap, int);
+	//(void)va_arg(ap, int);		/* ignore value, advance ap */
 	va_end(ap);
+
+	if (af == 0) {
+#ifdef INET
+		af = AF_INET;
+#elif defined(INET6)
+		af = AF_INET6;
+#endif
+	}
 
 	/*
 	 * Do some housekeeping looking up CLNP addresses.
@@ -177,40 +186,37 @@ tuba_tcp_input(struct mbuf *m, ...)
 	 */
 	len = m->m_len;
 	tlen = m->m_pkthdr.len;
-#ifdef INET
-	iphlen = (sizeof(struct tcphdr) + sizeof(struct ip));
-	tuba4_mbuf(m, src, dst, len, off, iphlen);
-#endif
-#ifdef INET6
-	iphlen = (sizeof(struct tcphdr) + sizeof(struct ip6_hdr));
-	tuba6_mbuf(m, src, dst, len, off, iphlen);
-#endif
+	off = 0;
+	th = NULL;
 
-	/*
-	 * Get IP and TCP header together in first mbuf.
-	 * Note: IP leaves IP header in first mbuf.
-	 */
-	ip = mtod(m, struct ip *);
-#ifdef INET6
-	ip6 = NULL;
-#endif
-	switch (ip->ip_v) {
+	switch (af) {
 #ifdef INET
-	case 4:
-		af = AF_INET;
-		error = tuba4_tcp_input(m, src, dst, ip, th, toff, tlen, lindex, findex);
+	case AF_INET:
+		iphlen = sizeof(struct ip);
+		tuba4_mbuf(&m, src, dst, len, off, (sizeof(struct tcphdr) + sizeof(struct ip)));
+		if (m == NULL) {
+			return;
+		}
+		ip = mtod(m, struct ip *);
+		ip->ip_v = IPVERSION;
+		ip->ip_hl = sizeof(struct ip) >> 2;
+		error = tuba4_tcp_input(m, src, dst, ip, th, iphlen, tlen, lindex, findex);
 		if (error != 0) {
 			return;
 		}
 		break;
 #endif
 #ifdef INET6
-	case 6:
-		af = AF_INET6;
-		error = tuba6_tcp_input(m, src, dst, ip6, th, toff, tlen, lindex, findex);
-		if (error > 0) {
-			goto drop;
-		} else {
+	case AF_INET6:
+		iphlen = sizeof(struct ip6_hdr);
+		tuba6_mbuf(&m, src, dst, len, off, (sizeof(struct tcphdr) + sizeof(struct ip6_hdr)));
+		if (m == NULL) {
+			return;
+		}
+		ip6 = mtod(m, struct ip6_hdr *);
+		ip6->ip6_vfc = IPV6_VERSION;
+		error = tuba6_tcp_input(m, src, dst, ip6, th, iphlen, tlen, lindex, findex);
+		if (error != 0) {
 			return;
 		}
 		break;
